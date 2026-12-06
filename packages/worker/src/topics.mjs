@@ -62,8 +62,11 @@ export const showsToCustomer = (m) => !m.private && [0, 1, 3].includes(m.message
   (m.content_type === undefined || m.content_type === null || m.content_type === "text" || m.content_type === "incoming_email");
 
 export function topicSummary(conversation) {
-  const visible = (conversation.messages ?? []).filter(showsToCustomer);
-  const last = visible.at(-1);
+  // The filter answer carries only the newest message of any kind, often a system line ("Assigned to ..."). Chatwoot also sends
+  // last_non_activity_message (conversation.json.jbuilder), the newest real message; it is used first and passes the same
+  // customer-visibility rule, so an internal note or a form can never become the preview.
+  const visible = [...(conversation.messages ?? []), conversation.last_non_activity_message].filter((m) => m && showsToCustomer(m));
+  const last = conversation.last_non_activity_message && showsToCustomer(conversation.last_non_activity_message) ? conversation.last_non_activity_message : visible.at(-1);
   const subject = cleanText(conversation.custom_attributes?.subject) || `Topic #${conversation.id}`;
   const lastAt = conversation.last_activity_at ?? 0;
   const seen = conversation.contact_last_seen_at ?? 0;

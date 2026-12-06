@@ -11,7 +11,7 @@ Public repository whose history starts from a single commit (later work is ordin
 | Check the name "FoyerDesk" against trademark registers | No other GitHub repository and no unscoped npm package of that name on 2026-11-24 |
 | Tag `v0.1.0` and write the release notes | Copy the 0.1.0 entries of `CHANGELOG.md` |
 | Review Dependabot pull requests | Five opened at publication, including a major `jose` upgrade (5 to 6). Merge only with `npm test` green |
-| Remove one site's ids from `examples/lavatti/wrangler.jsonc` | Cloudflare account id and sign-in client id are public now (not secrets). Replace with placeholders if unwanted |
+| ~~Remove one site's ids from the examples~~ | Done 2026-11-25: the real settings of the first site live in its own private repository; `examples/lavatti` is removed. The ids stay in the Git history (not secrets) |
 | Website, Discussions | Add a website URL when one exists; turn on Discussions when questions outnumber bugs |
 | Decide about the npm scope `@foyerdesk` | Reserved with a placeholder `@foyerdesk/cli@0.0.1`; nothing is published from this repository yet |
 | Review the first CodeQL results regularly | One finding was fixed at publication |
@@ -43,3 +43,46 @@ The comparison with the reference projects, with priorities, is in [REFERENCE_GA
 
 ## Open legal item
 - Written confirmation from the author of DelvyG/chatwoot-portal about the use of its ideas and screen structure (see NOTICE). Until it exists the NOTICE text says so plainly.
+
+## Commercial readiness (added 2026-11-25; every row starts as TO DO until checked)
+Goal: a customer company can adopt Foyerdesk the way it adopts Chatwoot: read the docs, install, upgrade, get fixes, trust the licence.
+| Area | What a buyer expects | State in the repository |
+|---|---|---|
+| Licence and provenance | One licence, third-party notices, no copied code with another licence | Apache-2.0 and `NOTICE` exist. Open: the DelvyG permission is verbal (see "Open legal item"); every Chatwoot-derived value is traced in `UI_SOURCE_MAP.md` (MIT) |
+| Name and brand | Name cleared, logo and favicon, no confusion with Chatwoot | Name checked against GitHub and npm only. TO DO: trademark search; text "not affiliated with Chatwoot" in README |
+| Versioning and releases | Semantic versions, tags, release notes, a changelog per release | `CHANGELOG.md` exists. TO DO: tag `v0.1.0`, GitHub release, release workflow, version shown in the package |
+| Compatibility | A table: Foyerdesk version, Chatwoot versions tested, Cloudflare compatibility date, Node | Only 4.20.1 is probed. TO DO: table in `docs/installation.md`; re-run `probes` on each new Chatwoot release |
+| Install and upgrade | Quick start in under 30 minutes, upgrade guide, rollback, migration notes for Durable Objects | `installation.md`, `SETUP_NEW_SITE.md`. TO DO: upgrade and rollback guide, "Deploy to Cloudflare" button, Docker or `wrangler dev` path tested |
+| Documentation set (as Chatwoot's docs) | Introduction, quick start, configuration, authentication, security, architecture, API contract, troubleshooting, FAQ, glossary | Most exist. `docs/README.md` index and `TROUBLESHOOTING.md` (from real incidents) written 2026-11-25; TO DO: FAQ, glossary |
+| Security | Policy, private reporting, dependency audit in CI, secret scanning, threat model, external review | `SECURITY.md`, CI audit, secret scanning. TO DO: written threat model, external review (none yet) |
+| Privacy and data | What personal data is processed and where, retention, deletion, sub-processors | No own database; data lives in Chatwoot. `docs/privacy.md` written 2026-11-25 from the code; TO DO: review by a lawyer |
+| Accessibility | Statement and automated checks | 12 axe checks in CI. TO DO: accessibility statement, keyboard and screen-reader pass by a person |
+| Quality gates | CI green, coverage of the main flows, load budget, real-service tests | Unit, acceptance (Miniflare), UI (Playwright), live tests against a real Worker. Budget model for 100 customers an hour (`docs/budget-model.mjs`). TO DO: visual snapshots, a documented release checklist |
+| Operations | Health checks, uptime monitoring, runbook | Lavatti runs its own checks (`infrastructure/monitoring`). UptimeRobot is configured in the agent's MCP list but its tools are not loaded in this session (OAuth, restart needed); planned monitors: `lavatti.com/support` 200, `lavatti.com/api/support/session` 401, `support.lavatti.com` 200, `auth.lavatti.com/oidc/.well-known/openid-configuration` 200. TO DO: generic `docs/operations.md` |
+| Support policy | Where to ask, response expectations, supported versions | `SUPPORT.md` written 2026-11-25; TO DO: supported-versions table in `SECURITY.md` |
+| Community files | Code of conduct, issue and PR templates, contributing guide | CONTRIBUTING, PR template, bug template. `CODE_OF_CONDUCT.md` (short) written; TO DO: feature-request template, Contributor Covenant text |
+| Multi-site use | Documents per project: one site, one Chatwoot account | `SETUP_NEW_SITE.md`. TO DO: checklist per project, second site set up from the docs as proof |
+| Demo | A public demo or a one-command local demo | `npm run demo` exists. TO DO: hosted demo |
+
+## Audit of another agent's comparison with DelvyG (2026-11-25), checked against the code
+| # | Finding | Check | Decision |
+|---|---|---|---|
+| 1, 7 | Reply notifications by email are missing | Not a Foyerdesk job. Chatwoot sends "New messages on this conversation" through `ConversationReplyMailer` (needs SMTP and account email continuity); live on Lavatti, the email carries a link to the portal (health check `Chatwoot email layout`). Foyerdesk's own mail provider only sends the sign-in link | No duplicate in the Worker. Document it in `installation.md` and add the settings to a setup checklist |
+| 2 | Add a generic SMTP adapter | The Worker has one HTTP mail provider (Resend). Raw SMTP from a Worker needs `cloudflare:sockets`, STARTTLS and a library that runs there; Nodemailer does not | Add HTTP adapters (Mailgun, Postmark, SES, a generic webhook) behind the same `MAIL_PROVIDER` switch. SMTP only after a proof that it works in a Worker |
+| 3 | Attachments | Switched off on purpose (Chatwoot accepts them through the Client and App API) | Own step: type allow-list and size limit on the server, up to 5 files and 10 MB, no active content, download through the Worker with `nosniff`; security review before release |
+| 4 | Ticket priority | A Chatwoot priority exists (none, low, medium, high, urgent) and is an operator tool; the Client API does not expose it | Not a customer function; a customer-set priority invites abuse. Not planned |
+| 5 | Languages | One dictionary file per language; only `en` exists | Add `es`, then a right-to-left language; wording taken from Chatwoot's `widget/i18n`; the existing key-parity test covers each new file |
+| 6 | Email-link form missing in the UI | Backend and tests exist; the screen was left out | Add as an option that is off by default (Lavatti does not want it); needs one real mail provider test |
+| 8 | Snoozed status | `topics.mjs` maps snoozed to Pending on purpose (customers never see "snoozed") | Keep; already covered by unit tests |
+| 9 | Session | 30 minutes idle, 8 hours cap | Done |
+| 10 | Second update channel | WebSocket plus signed webhook plus the safety refresh | Keep; email stays Chatwoot's |
+
+## Owner side of the portal (added 2026-11-25)
+The portal has three audiences (see [branding.md](branding.md)). The owner side was only a mount option and undocumented CSS variables; now: `accent` with a contrast guarantee, `docs/branding.md`, role-based `docs/README.md`. TO DO: logo option; a preview page where an owner changes name and accent and sees both themes (Chatwoot's inbox settings have one: `routes/dashboard/settings/inbox/Settings.vue`); a font option; a check at mount that warns in the console about a bad `accent`.
+
+## Reference audits after Chatwoot parity
+When the screens match the Chatwoot source (UI_SOURCE_MAP.md has no TO DO left), run one short audit per reference (DelvyG, FreeScout, KiteDesk, ICT Shift): list functions a customer sees, check each against Chatwoot (is it already there, is it in the API), and add only what Chatwoot lacks. Record the result in REFERENCE_GAP.md with the reference file read. Do not add a function because a reference has it.
+
+
+## Product: free and paid edition (added 2026-11-25)
+Not designed. Decisions, facts and the questions the owner must answer are in [EDITIONS.md](EDITIONS.md). Until the questions are answered no paid feature, licence check or settings screen is built.

@@ -9,3 +9,7 @@ test-results/
 .media/
 __pycache__/
 *.pyc
+
+# Local working folders, never published (reference clones with AGPL/GPL code, private reviews and archives)
+/foyerdesk-references/
+/foyerdesk-internal/

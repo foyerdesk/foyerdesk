@@ -14,7 +14,7 @@ test("demo: topics show, a new topic and a reply work, resolve and sign out", as
   await expect(page.getByTestId("topic-title")).toHaveText("Demo question");
   await page.getByLabel("Reply", { exact: true }).fill("One more thing");
   await page.getByTestId("send").click();
-  await expect(page.getByText("One more thing", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("message").getByText("One more thing", { exact: true })).toBeVisible(); // the list preview repeats it, so the check is inside the conversation
   await page.getByRole("button", { name: "Mark as resolved" }).click();
   await expect(page.getByTestId("topic-status")).toHaveText("Resolved");
   await page.getByTestId("sign-out").click();

@@ -1,0 +1,97 @@
+{
+  "source": "Chatwoot v4.20.1 (MIT, outside enterprise/)",
+  "files": [
+    "app/javascript/dashboard/assets/scss/_next-colors.scss",
+    "app/javascript/dashboard/components-next/avatar/Avatar.vue"
+  ],
+  "light": {
+    "slate-3": "rgb(240, 240, 243)",
+    "slate-4": "rgb(232, 232, 236)",
+    "slate-5": "rgb(224, 225, 230)",
+    "slate-11": "rgb(96, 100, 108)",
+    "slate-12": "rgb(28, 32, 36)",
+    "blue-3": "rgb(233, 243, 255)",
+    "blue-9": "rgb(39, 129, 246)",
+    "blue-11": "rgb(8, 109, 224)",
+    "teal-9": "rgb(18, 165, 148)",
+    "background-color": "rgb(247, 247, 247)",
+    "surface-1": "rgb(254, 254, 254)",
+    "border-strong": "rgb(226, 227, 231)",
+    "solid-1": "rgb(255, 255, 255)",
+    "solid-3": "rgb(255, 255, 255)",
+    "solid-blue": "rgb(218, 236, 255)",
+    "alpha-1": "rgba(215, 215, 215, 0.22)"
+  },
+  "dark": {
+    "slate-3": "rgb(33, 34, 37)",
+    "slate-4": "rgb(39, 42, 45)",
+    "slate-5": "rgb(46, 49, 53)",
+    "slate-11": "rgb(176, 180, 186)",
+    "slate-12": "rgb(237, 238, 240)",
+    "blue-3": "rgb(15, 39, 72)",
+    "blue-9": "rgb(39, 129, 246)",
+    "blue-11": "rgb(126, 182, 255)",
+    "teal-9": "rgb(18, 165, 148)",
+    "background-color": "rgb(28, 29, 32)",
+    "surface-1": "rgb(20, 21, 23)",
+    "border-strong": "rgb(46, 45, 50)",
+    "solid-1": "rgb(23, 23, 26)",
+    "solid-3": "rgb(44, 45, 54)",
+    "solid-blue": "rgb(15, 57, 102)",
+    "alpha-1": "rgba(35, 36, 42, 0.8)"
+  },
+  "avatar": {
+    "light": [
+      [
+        "#fbdcef",
+        "#c2298a"
+      ],
+      [
+        "#ffe0bb",
+        "#99543a"
+      ],
+      [
+        "#e8e8e8",
+        "#60646c"
+      ],
+      [
+        "#ccf3ea",
+        "#008573"
+      ],
+      [
+        "#ebebfe",
+        "#4747c2"
+      ],
+      [
+        "#e1e9ff",
+        "#3a5bc7"
+      ]
+    ],
+    "dark": [
+      [
+        "#4b143d",
+        "#ff8dcc"
+      ],
+      [
+        "#3f220d",
+        "#ffa366"
+      ],
+      [
+        "#2a2a2a",
+        "#adb1b8"
+      ],
+      [
+        "#023b37",
+        "#0bd8b6"
+      ],
+      [
+        "#27264d",
+        "#a19eff"
+      ],
+      [
+        "#1d2e62",
+        "#9eb1ff"
+      ]
+    ]
+  }
+}

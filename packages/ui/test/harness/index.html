@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support</title>
 <link rel="stylesheet" href="/src/foyerdesk.css"></head>
-<body><div id="spacer"></div><div id="app"></div><div id="after"></div>
+<body><header id="host-header" style="position:sticky;top:0;z-index:50;height:80px;background:#0a0f1c;color:#fff"><a href="#host" id="host-link">Host menu link</a> Host site header</header><div id="spacer"></div><div id="app"></div><div id="after"></div><footer id="host-footer" style="height:300px;background:#111">Host site footer</footer>
 <script type="module">
   import { mountFoyerdesk } from "/src/foyerdesk.js";
   const lang = new URLSearchParams(location.search).get("lang") ?? undefined;
   document.getElementById("spacer").style.height = (new URLSearchParams(location.search).get("spacer") ?? "0") + "px"; // stands in for a host page heading above the screens
   document.getElementById("after").style.height = (new URLSearchParams(location.search).get("after") ?? "0") + "px"; // and for a footer below them
-  window.__fd = mountFoyerdesk(document.getElementById("app"), { lang, loginUrl: "/api/auth/login?returnTo=%2Ftalk", headingLevel: new URLSearchParams(location.search).get("level") === "2" ? 2 : 1 });
+  window.__fd = mountFoyerdesk(document.getElementById("app"), { lang, loginUrl: "/api/auth/login?returnTo=%2Ftalk", headingLevel: new URLSearchParams(location.search).get("level") === "2" ? 2 : 1, accent: new URLSearchParams(location.search).get("accent") ?? undefined, brand: new URLSearchParams(location.search).get("brand") ?? undefined, homeUrl: new URLSearchParams(location.search).get("home") ?? undefined, logoUrl: new URLSearchParams(location.search).get("logo") ?? undefined, logoHref: new URLSearchParams(location.search).get("logohref") ?? undefined });
 </script></body></html>

@@ -3,6 +3,7 @@
 import { h, clear } from "./dom.js";
 import { createApi, newRequestId } from "./api.js";
 import { translator } from "./i18n/index.js";
+import { accentVars } from "./accent.js";
 
 const SAFETY_MS = 300_000;   // double-check with the live connection open
 const FALLBACK_MS = 20_000;  // checks without it, tab visible
@@ -23,6 +24,20 @@ const parseRoute = () => {
 
 // Only an https picture is shown; a broken one is replaced by the initials.
 const safeImage = (value) => { try { const u = new URL(String(value)); return u.protocol === "https:" ? u.href : null; } catch { return null; } };
+// A logo is an https address or a path on the same site ("/logo.png"); never "//host", "http:", "data:" or "javascript:".
+const safeLogo = (value) => (typeof value === "string" && (/^\/(?!\/)[^\s]*$/.test(value) || /^https:\/\/[^\s]+$/.test(value)) ? value : null);
+const PROJECT_URL = "https://github.com/foyerdesk/foyerdesk";
+const SVG = "http://www.w3.org/2000/svg";
+// FoyerDesk's own mark (assets/brand/icon.svg), built from DOM nodes so it needs no request and no data: address.
+function builtInMark() {
+  const el = (name, attrs, ...kids) => { const n = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); kids.forEach((c) => n.append(c)); return n; };
+  const grad = el("linearGradient", { id: "fd-mark-g", x1: "0", y1: "0", x2: "1", y2: "1" }, el("stop", { "stop-color": "#38BDF8" }), el("stop", { offset: "1", "stop-color": "#2563EB" }));
+  return el("svg", { viewBox: "0 0 256 256", width: "24", height: "24", class: "fd-mark", "data-testid": "brand-mark", "aria-hidden": "true", focusable: "false" },
+    el("defs", {}, grad),
+    el("path", { fill: "url(#fd-mark-g)", d: "M54 28h104c28 0 50 22 50 50v89c0 12-10 22-22 22H76c-28 0-50-22-50-50V56c0-15 13-28 28-28z" }),
+    el("path", { fill: "#fff", stroke: "#7DB3F5", "stroke-width": "5", "stroke-linejoin": "round", d: "M91 77h108c19 0 34 15 34 34v53c0 18-12 32-29 37l-83 26c-13 4-26-6-26-20V111c0-19-15-34-34-34z" }),
+    el("g", { fill: "#2563EB" }, el("circle", { cx: "125", cy: "137", r: "9" }), el("circle", { cx: "157", cy: "137", r: "9" }), el("circle", { cx: "189", cy: "137", r: "9" })));
+}
 const initials = (name) => (String(name ?? "").trim().split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase() || "?");
 
 export function mountFoyerdesk(root, options = {}) {
@@ -33,6 +48,14 @@ export function mountFoyerdesk(root, options = {}) {
   const level = options.headingLevel === 2 ? 2 : 1;
   const brandTag = "h" + level, titleTag = "h" + (level + 1);
   const baseTitle = document.title.replace(/^\(\d+\) /, "");
+  // Top left: the mark and the name. Default: FoyerDesk's mark linking to the project. An operator's logo (and where it links) are options.
+  const logo = safeLogo(options.logoUrl);
+  const brandBlock = (cls) => {
+    const mark = logo ? h("img", { class: "fd-mark", src: logo, alt: "", width: "24", height: "24", "data-testid": "brand-mark" }) : builtInMark();
+    const href = logo ? (safeLogo(options.logoHref) ?? options.homeUrl ?? null) : PROJECT_URL;
+    const markEl = href ? h("a", { class: "fd-brand-link", href, rel: "noopener", "data-testid": "brand-link", "aria-label": logo ? brand : "FoyerDesk (project page)" }, mark) : mark;
+    return h("div", { class: "fd-brandrow " + cls }, markEl, h(brandTag, { class: "fd-brand", text: brand }));
+  };
 
   const s = {
     epoch: 0, access: "checking", reason: null, account: null,
@@ -41,7 +64,16 @@ export function mountFoyerdesk(root, options = {}) {
     newDraft: null, replyDraft: null, view: null,
   };
   const wrap = h("div", { class: "fd" });
+  // The site owner's accent colour (options.accent, "#rrggbb"); anything else is ignored. The derived values keep text readable in both themes.
+  const accent = accentVars(options.accent);
+  if (accent) for (const [name, value] of Object.entries(accent)) wrap.style.setProperty(name, value);
   root.append(wrap);
+  // The portal covers the whole window, so the page behind it must not be reachable by keyboard or screen reader:
+  // every sibling along the way from the portal up to <body> is made inert and restored when the portal is removed.
+  const inerted = [];
+  for (let node = root; node && node !== document.body; node = node.parentElement) {
+    for (const sibling of node.parentElement?.children ?? []) if (sibling !== node && !sibling.inert && sibling.tagName !== "SCRIPT") { sibling.inert = true; inerted.push(sibling); }
+  }
   if (new URLSearchParams(location.search).has("auth_error")) {
     s.reason = "authError";
     history.replaceState(null, "", location.pathname + location.hash);
@@ -54,6 +86,23 @@ export function mountFoyerdesk(root, options = {}) {
   const knownStatuses = new Set(["open", "pending", "resolved"]);
   const statusName = (label) => (knownStatuses.has(String(label).toLowerCase()) ? String(label).toLowerCase() : "open");
   const statusKey = (label) => "status_" + statusName(label);
+  // One row of the list, built from Chatwoot's classic ConversationCard (components/widgets/conversation/ConversationCard.vue):
+  // a 32 px rounded avatar, an optional meta line, the name (here the subject), a one-line preview, and the time with the unread badge at the right.
+  // The avatar colours are Chatwoot's (components-next/avatar/Avatar.vue): the pair is chosen by the length of the name.
+  const avatarIndex = (name) => String(name ?? "").length % 6;
+  const rowEl = (x, current) => {
+    const meta = statusName(x.status) === "open" ? null : badge(x.status);
+    return h("a", { class: "fd-row" + (current ? " fd-current" : "") + (x.unread ? " fd-unread-row" : "") + (x.tab === "resolved" ? " fd-done" : ""), href: `#/topic/${x.id}`, "data-testid": "topic-row", ...(current ? { "aria-current": "page" } : {}) },
+      x.unread ? h("span", { class: "fd-sr", text: t("unreadPrefix") + " " }) : null,
+      h("span", { class: "fd-avatar-box" }, h("span", { class: "fd-row-avatar fd-av-" + avatarIndex(x.subject), "aria-hidden": "true", text: initials(x.subject) })),
+      h("span", { class: "fd-row-main" },
+        meta ? h("span", { class: "fd-row-meta" }, meta) : null,
+        h("span", { class: "fd-row-subject", text: x.subject }),
+        h("span", { class: "fd-row-preview", text: x.preview ?? "" }),
+        h("span", { class: "fd-row-side" + (meta ? " fd-has-meta" : "") },
+          h("span", { class: "fd-row-time", text: when(x.at) }),
+          x.unread ? h("span", { class: "fd-unread-pill", "aria-hidden": "true", "data-testid": "row-unread" }) : null)));
+  };
   const badge = (label) => h("span", { class: `fd-badge fd-${statusName(label)}`, text: t(statusKey(label)) });
   const when = (at) => {
     if (!Number.isFinite(at) || at <= 0) return "";
@@ -62,6 +111,7 @@ export function mountFoyerdesk(root, options = {}) {
       ? d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
       : d.toLocaleDateString(locale, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
   };
+  const clock = (at) => (Number.isFinite(at) && at > 0 ? new Date(at * 1000).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" }) : "");
   const dayLabel = (at) => { const d = new Date(at * 1000); return d.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
   const errorText = (res) => {
     const code = res.data?.error;
@@ -114,7 +164,7 @@ export function mountFoyerdesk(root, options = {}) {
     s.epoch += 1;
     stopLive();
     s.signedIn = false; s.account = null; s.access = "guest"; s.reason = reason;
-    s.recent = { topics: [], total: 0 }; s.view = null;
+    s.recent = { topics: [], total: 0 }; s.pane = null; s.view = null;
     if (location.hash) history.replaceState(null, "", location.pathname + location.search); // no stale "#/topic/158" after leaving
     updateTitle();
     renderGuest();
@@ -137,10 +187,11 @@ export function mountFoyerdesk(root, options = {}) {
     const heading = h(titleTag, { tabindex: "-1", "data-testid": "guest-title", class: "fd-guest-title" + (key ? " fd-reason" : ""), text: title });
     wrap.dataset.state = "guest";
     wrap.append(h("section", { class: "fd-guest", "data-testid": "sign-in-panel" },
-      h("div", { class: "fd-auth-card", "data-reason": key ?? "" }, h(brandTag, { class: "fd-brand", text: brand }),
+      h("div", { class: "fd-auth-card", "data-reason": key ?? "" }, brandBlock("fd-brandrow-card"),
         key ? null : h("p", { class: "fd-muted", text: t("intro") }),
         heading, h("p", { role: "status", "data-testid": "guest-notice", class: "fd-muted", text: body }),
-        h("a", { class: "fd-btn fd-primary", href: signInHref(), onclick: rememberTarget, text: key === "signedOut" ? t("signInAgain") : t("signIn") }))));
+        h("a", { class: "fd-btn fd-primary", href: signInHref(), onclick: rememberTarget, text: key === "signedOut" ? t("signInAgain") : t("signIn") }),
+        options.homeUrl ? h("a", { class: "fd-home fd-guest-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null)));
     if (s.reason === "signedOut") heading.focus();
   }
 
@@ -181,21 +232,23 @@ export function mountFoyerdesk(root, options = {}) {
   }
 
   // ---------- shell ----------
-  let asideCard, recentBox, badgeBox, main, shell;
+  let asideCard, paneBox, badgeBox, main, shell;
+  // The application frame of the Chatwoot dashboard: a left column (brand, new topic, navigation, and at the bottom the signed-in person),
+  // the list column, and the conversation. Sidebar.vue: 200 px column, the profile block pinned at the bottom with a top border.
   function buildShell() {
     clear(wrap);
     delete wrap.dataset.state;
-    asideCard = h("div", { class: "fd-card fd-account", "data-testid": "account-card" });
-    recentBox = h("nav", { class: "fd-recent", "aria-label": t("recent") });
-    badgeBox = h("div");
-    // The account "island" (who is signed in, how, and Sign out) sits above everything and stays on screen while the page or the topic list scrolls.
-    const aside = h("aside", { class: "fd-aside" }, h(brandTag, { class: "fd-brand", text: brand }), badgeBox,
-      h("a", { class: "fd-btn fd-primary fd-block", href: "#/new", "data-testid": "side-new-topic", text: t("newTopic") }), recentBox);
-    const side = h("div", { class: "fd-side" }, asideCard, aside);
-    main = h("div", { class: "fd-main" });
-    shell = h("div", { class: "fd-shell" }, side, main);
+    asideCard = h("div", { class: "fd-account", "data-testid": "account-card" });
+    paneBox = h("section", { class: "fd-listcol", "data-testid": "topic-pane", "aria-label": t("topics") });
+    badgeBox = h("div", { class: "fd-badgebox" });
+    const top = h("div", { class: "fd-side-top" }, brandBlock("fd-brandrow-side"),
+      h("a", { class: "fd-btn fd-primary", href: "#/new", "data-testid": "side-new-topic", text: t("newTopic") }));
+    const nav = h("nav", { class: "fd-nav", "aria-label": t("topics") }, h("a", { class: "fd-nav-leaf fd-nav-active", href: "#/", "aria-current": "page", text: t("topics") }));
+    const side = h("aside", { class: "fd-sidebar", "data-testid": "sidebar" }, top, badgeBox, nav, asideCard);
+    main = h("div", { class: "fd-main" }); // not a <main>: the host page owns the main landmark
+    shell = h("div", { class: "fd-shell" }, side, paneBox, main);
     wrap.append(shell);
-    renderAccount(); renderRecent();
+    renderAccount(); renderRecent(); renderPane();
   }
 
   function renderAccount() {
@@ -203,30 +256,68 @@ export function mountFoyerdesk(root, options = {}) {
     const name = a.name || a.email || "";
     clear(asideCard).append(
       h("div", { class: "fd-account-row" },
-        safeImage(a.picture) ? h("img", { class: "fd-avatar", src: safeImage(a.picture), alt: "", referrerpolicy: "no-referrer", onerror: (e) => e.target.replaceWith(h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) })) }) : h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) }),
+        safeImage(a.picture) ? h("img", { class: "fd-avatar", src: safeImage(a.picture), alt: "", referrerpolicy: "no-referrer", onerror: (e) => e.target.replaceWith(h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) })) })
+          : h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) }),
         h("div", { class: "fd-account-text" },
           h("p", { class: "fd-strong", text: name || t("signedIn") }),
           a.name && a.email ? h("p", { class: "fd-muted fd-small", text: a.email }) : null,
-          h("p", { class: "fd-small" }, h("span", { class: "fd-dot", "aria-hidden": "true" }), " " + t("signedIn"), " ",
+          h("p", { class: "fd-small fd-signedline" }, h("span", { class: "fd-dot", "aria-hidden": "true" }), " " + t("signedIn"), " ",
             a.provider ? h("span", { class: "fd-chip", "data-testid": "account-provider", text: t("via", { provider: ({ linkedin: "LinkedIn", google: "Google", email: "email" })[a.provider] ?? a.provider }) }) : null))),
-      h("button", { type: "button", class: "fd-btn fd-ghost fd-signout", "data-testid": "sign-out", onclick: signOut, text: t("signOut") }));
+      h("div", { class: "fd-account-actions" },
+        h("button", { type: "button", class: "fd-btn fd-ghost fd-signout", "data-testid": "sign-out", onclick: signOut, text: t("signOut") }),
+        options.homeUrl ? h("a", { class: "fd-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null));
   }
 
-  function renderRecent() { keepFocus(recentBox, drawRecent); }
-  function drawRecent() {
+  function renderRecent() {
     const unread = s.recent.topics.filter((x) => x.unread).length;
     clear(badgeBox);
     if (unread > 0) badgeBox.append(h("p", { class: "fd-unread", role: "status", "data-testid": "unread-badge", text: unread === 1 ? t("oneNewReply") : t("manyNewReplies", { n: unread }) }));
-    clear(recentBox).append(h("h2", { class: "fd-small fd-muted", text: t("recent") }));
-    if (!s.recent.topics.length) recentBox.append(h("p", { class: "fd-muted fd-small", text: t("noRecent") }));
-    for (const topic of s.recent.topics.slice(0, 5)) {
-      recentBox.append(h("a", { class: "fd-recent-item" + (s.route.name === "topic" && s.route.id === topic.id ? " fd-current" : "") + (topic.tab === "resolved" ? " fd-done" : ""), href: `#/topic/${topic.id}`, "data-testid": "recent-item" },
-        topic.unread ? h("span", { class: "fd-unread-dot", "data-testid": "unread-dot", "aria-label": t("oneNewReply") }) : null,
-        h("span", { class: "fd-recent-subject", text: topic.subject }),
-        topic.status === "Open" ? null : h("span", { class: "fd-recent-status fd-small fd-muted", "data-testid": "recent-status", text: t(statusKey(topic.status)) })));
-    }
-    if (s.recent.total > 5) recentBox.append(h("a", { class: "fd-small", href: "#/", "data-testid": "view-all", text: t("viewAll", { n: s.recent.total }) }));
     updateTitle();
+  }
+
+  // The side list of a desktop (on a phone the list is the page itself): tabs, rows, paging. Fetched again only when the tab or page changes or something pushed.
+  function renderPane() { keepFocus(paneBox, drawPane); }
+  function drawPane() {
+    clear(paneBox);
+    const want = s.lastList ?? { tab: "all", page: 1 };
+    const tabLink = (name, href, key) => h("a", { class: "fd-tab" + (want.tab === name ? " fd-active" : ""), ...(want.tab === name ? { "aria-current": "page" } : {}), href, "data-testid": "tab-" + name, text: t(key) });
+    paneBox.append(h("div", { class: "fd-list-head" }, h("h2", { class: "fd-list-title", text: t("topics") })),
+      h("nav", { class: "fd-tabs", "aria-label": t("topicsFilter") }, tabLink("all", "#/", "tabAll"), tabLink("open", "#/open", "tabOpen"), tabLink("resolved", "#/resolved", "tabResolved")));
+    const data = s.pane?.tab === want.tab && s.pane?.page === want.page ? s.pane : null;
+    const body = h("nav", { class: "fd-rows", "aria-label": t("recent"), "data-testid": "topic-list" });
+    paneBox.append(body);
+    if (!data) { body.append(h("p", { class: "fd-muted fd-small fd-pad", role: "status", "data-testid": "loading", text: t("loading") })); return; }
+    if (data.error) { body.append(h("div", { class: "fd-error fd-pad-m", role: "alert", "data-testid": "list-error" }, h("p", { text: errorText(data.error) }), h("button", { type: "button", class: "fd-btn fd-ghost", "data-testid": "retry", text: t("tryAgain"), onclick: () => (paneWantsFirst() ? loadRecent() : loadPane(true)) }))); return; }
+    if (!data.topics.length) {
+      const key = { all: "emptyAll", open: "emptyOpen", resolved: "emptyResolved" }[want.tab];
+      body.append(h("div", { class: "fd-empty", "data-testid": "empty" }, h("p", { class: "fd-strong", text: t(key + "Title") }), h("p", { class: "fd-muted", text: t(key + "Hint") })));
+      return;
+    }
+    for (const x of data.topics) body.append(rowEl(x, s.route.name === "topic" && s.route.id === x.id));
+    if (data.pages > 1) {
+      const go = (p) => { location.hash = listHash(want.tab, p); };
+      paneBox.append(h("div", { class: "fd-pager" },
+        h("button", { type: "button", class: "fd-btn fd-ghost", disabled: want.page <= 1, "data-testid": "prev", onclick: () => go(want.page - 1), text: t("prevPage") }),
+        h("span", { class: "fd-muted fd-small", "data-testid": "page-of", text: t("pageOf", { page: want.page, pages: data.pages }) }),
+        h("button", { type: "button", class: "fd-btn fd-ghost", disabled: want.page >= data.pages, "data-testid": "next", onclick: () => go(want.page + 1), text: t("nextPage") })));
+    }
+  }
+  const paneWantsFirst = () => (!s.lastList || (s.lastList.tab === "all" && s.lastList.page === 1));
+  // Everything that changed a topic redraws the counters and, when the pane shows another tab or page, that too.
+  function refreshLists() { loadRecent(); if (!paneWantsFirst()) loadPane(true); }
+  async function loadPane(force = false) {
+    if (!s.signedIn) return;
+    const want = s.lastList ?? { tab: "all", page: 1 };
+    if (paneWantsFirst()) { renderPane(); return; } // "all, page 1" comes with the counters
+    if (!force && s.pane?.tab === want.tab && s.pane?.page === want.page) { renderPane(); return; }
+    const mine = s.epoch;
+    const res = await api.topics(want.tab, want.page);
+    if (mine !== s.epoch) return;
+    if (res.status === 401) return endSession("expired");
+    const again = s.lastList ?? { tab: "all", page: 1 };
+    if (again.tab !== want.tab || again.page !== want.page) return; // the visitor moved on; the newer request draws
+    s.pane = res.status === 200 && res.data ? { tab: want.tab, page: want.page, topics: res.data.topics ?? [], pages: res.data.pages ?? 1 } : { tab: want.tab, page: want.page, error: res };
+    renderPane();
   }
 
   async function loadRecent() {
@@ -234,7 +325,12 @@ export function mountFoyerdesk(root, options = {}) {
     const res = await api.topics("all", 1);
     if (mine !== s.epoch) return;
     if (res.status === 401) return endSession("expired");
-    if (res.status === 200 && res.data) { s.recent = { topics: res.data.topics ?? [], total: res.data.total ?? 0 }; renderRecent(); return true; }
+    if (res.status === 200 && res.data) {
+      s.recent = { topics: res.data.topics ?? [], total: res.data.total ?? 0 };
+      if (paneWantsFirst()) s.pane = { tab: "all", page: 1, topics: s.recent.topics, pages: res.data.pages ?? 1 };
+      renderRecent(); renderPane(); return true;
+    }
+    if (paneWantsFirst()) { s.pane = { tab: "all", page: 1, error: res }; renderPane(); }
     return false;
   }
 
@@ -256,16 +352,6 @@ export function mountFoyerdesk(root, options = {}) {
   }
 
   // ---------- routing ----------
-  // The open topic is as tall as the screen allows from where it starts (no guessed numbers for the host's header): its own thread scrolls, the reply box stays in view.
-  function fitTopic() {
-    const el = main && main.querySelector(".fd-topic");
-    if (!el) return;
-    el.style.height = "";
-    const top = el.getBoundingClientRect().top + window.scrollY;
-    el.style.height = Math.max(256, Math.round(window.innerHeight - top - 16)) + "px";
-  }
-  const fitSoon = () => { requestAnimationFrame(() => { fitTopic(); requestAnimationFrame(fitTopic); }); };
-
   function openRoute() {
     if (!s.signedIn) return;
     s.route = parseRoute();
@@ -276,55 +362,21 @@ export function mountFoyerdesk(root, options = {}) {
     else if (s.route.name === "topic") viewTopic(s.route.id);
     else { s.lastList = { tab: s.route.tab, page: s.route.page }; viewList(s.route.tab, s.route.page); }
     renderRecent();
-    fitSoon();
+    renderPane();
+    loadPane();
   }
-  const listeners = [[window, "hashchange", openRoute], [window, "resize", fitSoon]];
+  const wide = matchMedia("(min-width:1024px)");
+  const onWide = () => { if (s.signedIn) renderPane(); };
+  wide.addEventListener("change", onWide);
+  const listeners = [[window, "hashchange", openRoute], [wide, "change", onWide]];
   window.addEventListener("hashchange", openRoute);
-  window.addEventListener("resize", fitSoon);
 
   // ---------- list ----------
-  async function viewList(tab, page) {
-    const mine = s.epoch;
-    const view = { kind: "list", tab, page };
+  // The list lives in its own column (the pane); this is only what the conversation area shows beside it.
+  function viewList(tab, page) {
+    const view = { kind: "list", tab, page, placeholder: true };
     s.view = view;
-    const tabLink = (name, href, key) => h("a", { class: "fd-tab" + (tab === name ? " fd-active" : ""), ...(tab === name ? { "aria-current": "page" } : {}), href, "data-testid": "tab-" + name, text: t(key) });
-    const tabs = h("nav", { class: "fd-tabs", "aria-label": t("topicsFilter") }, tabLink("all", "#/", "tabAll"), tabLink("open", "#/open", "tabOpen"), tabLink("resolved", "#/resolved", "tabResolved"));
-    const body = h("div", { "data-testid": "topic-list" });
-    clear(main).append(h("div", { class: "fd-page-head" }, h("h2", { text: t("topics") }), h("a", { class: "fd-btn fd-primary", href: "#/new", "data-testid": "new-topic", text: t("newTopic") })), tabs, body);
-    body.append(h("p", { class: "fd-muted", role: "status", "data-testid": "loading", text: t("loading") }));
-    const res = await api.topics(tab, page);
-    if (mine !== s.epoch || s.view !== view) return;
-    if (res.status === 401) return endSession("expired");
-    if (res.status !== 200) {
-      clear(body).append(h("div", { class: "fd-error", role: "alert", "data-testid": "list-error" }, h("p", { text: errorText(res) }),
-        h("button", { type: "button", class: "fd-btn fd-ghost", "data-testid": "retry", text: t("tryAgain"), onclick: () => viewList(tab, page) })));
-      return;
-    }
-    renderList(body, res.data, tab, page, view);
-  }
-
-  function renderList(body, data, tab, page, view) { keepFocus(body, () => drawList(body, data, tab, page, view)); }
-  function drawList(body, data, tab, page, view) {
-    clear(body);
-    if (!data.topics.length) {
-      const key = { all: "emptyAll", open: "emptyOpen", resolved: "emptyResolved" }[tab];
-      body.append(h("div", { class: "fd-empty", "data-testid": "empty" }, h("p", { class: "fd-strong", text: t(key + "Title") }), h("p", { class: "fd-muted", text: t(key + "Hint") })));
-      return;
-    }
-    const rows = data.topics.map((x) => h("tr", { "data-testid": "topic-row" },
-      h("td", { class: "fd-muted", text: String(x.id) }),
-      h("td", {}, h("a", { class: "fd-subject", href: `#/topic/${x.id}` }, x.unread ? h("span", { class: "fd-unread-dot", "data-testid": "row-unread" }) : null, x.unread ? h("span", { class: "fd-sr", text: t("unreadPrefix") + " " }) : null, x.subject),
-        x.preview ? h("div", { class: "fd-preview fd-muted fd-small", text: x.preview }) : null),
-      h("td", {}, badge(x.status)), h("td", { class: "fd-muted fd-small", text: when(x.at) })));
-    body.append(h("div", { class: "fd-table-wrap" }, h("table", { class: "fd-table" },
-      h("thead", {}, h("tr", {}, ...["colNumber", "colSubject", "colStatus", "colUpdated"].map((k) => h("th", { text: t(k) })))), h("tbody", {}, rows))));
-    if (data.pages > 1) {
-      const go = (p) => { location.hash = listHash(tab, p); };
-      body.append(h("div", { class: "fd-pager" },
-        h("button", { type: "button", class: "fd-btn fd-ghost", disabled: page <= 1, "data-testid": "prev", onclick: () => go(page - 1), text: t("prevPage") }),
-        h("span", { class: "fd-muted", "data-testid": "page-of", text: t("pageOf", { page, pages: data.pages }) }),
-        h("button", { type: "button", class: "fd-btn fd-ghost", disabled: page >= data.pages, "data-testid": "next", onclick: () => go(page + 1), text: t("nextPage") })));
-    }
+    clear(main).append(h("div", { class: "fd-placeholder", "data-testid": "no-topic-selected" }, h("p", { class: "fd-strong", text: t("selectTopic") }), h("p", { class: "fd-muted", text: t("selectTopicHint") })));
   }
 
   // ---------- new topic ----------
@@ -349,7 +401,7 @@ export function mountFoyerdesk(root, options = {}) {
       const res = await api.createTopic({ requestId: s.newDraft.requestId, ...(title ? { subject: title } : {}), message: text });
       if (mine !== s.epoch) return;
       if (res.status === 401) return endSession("expired");
-      if ((res.status === 200 || res.status === 201) && res.data?.id) { s.newDraft = null; saveDraft("new", {}); loadRecent(); location.hash = `#/topic/${res.data.id}`; return; }
+      if ((res.status === 200 || res.status === 201) && res.data?.id) { s.newDraft = null; saveDraft("new", {}); refreshLists(); location.hash = `#/topic/${res.data.id}`; return; }
       submit.disabled = false; submit.textContent = t("create");
       error.hidden = false; error.textContent = errorText(res);
       if (res.data?.error === "conflict") s.newDraft = null;
@@ -370,23 +422,35 @@ export function mountFoyerdesk(root, options = {}) {
     const badgeSlot = h("span", { "data-testid": "topic-status" });
     const actionSlot = h("span", {});
     const notice = h("p", { class: "fd-error", role: "alert", "data-testid": "topic-error", hidden: true });
-    const list = h("ol", { class: "fd-messages", role: "log", "aria-live": "polite", "aria-relevant": "additions", "aria-label": t("messagesList") });
+    const list = h("ol", { class: "fd-messages" });
+    const log = h("div", { role: "log", "aria-live": "polite", "aria-relevant": "additions", "aria-label": t("messagesList") }, list); // the log role belongs on a wrapper, not on the list
     const olderSlot = h("div", { class: "fd-older" });
-    const scroller = h("div", { class: "fd-thread", role: "region", tabindex: "0", "aria-label": t("conversation"), "data-testid": "thread" }, olderSlot, list);
+    const scroller = h("div", { class: "fd-thread", role: "region", tabindex: "0", "aria-label": t("conversation"), "data-testid": "thread" }, olderSlot, log);
     const jump = h("button", { type: "button", class: "fd-jump", hidden: true, "data-testid": "new-message", text: t("newMessageBelow"), onclick: () => toBottom(true) });
-    const box = h("textarea", { id: "fd-reply", rows: "3", maxlength: "3000", "aria-label": t("reply"), placeholder: t("replyPlaceholder") });
+    const box = h("textarea", { id: "fd-reply", rows: "1", maxlength: "3000", "aria-label": t("reply"), placeholder: t("replyPlaceholder") });
     const keptReply = loadDraft("reply-" + id);
     if (keptReply) box.value = keptReply.message ?? "";
     box.addEventListener("input", () => saveDraft("reply-" + id, { message: box.value }));
-    const send = h("button", { type: "submit", class: "fd-btn fd-primary", "data-testid": "send", text: t("send") });
+    // Send icon: dashboard-icons.json "send-outline" (Chatwoot shared/components/FluentIcon); the text stays for screen readers and for the "Sending…" state.
+    const sendLabel = h("span", { class: "fd-sr", text: t("send") });
+    const sendIcon = () => { const ns = "http://www.w3.org/2000/svg"; const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "20"); svg.setAttribute("height", "20"); svg.setAttribute("aria-hidden", "true"); const p = document.createElementNS(ns, "path"); p.setAttribute("fill", "currentColor"); p.setAttribute("d", "M5.694 12 2.299 3.272c-.236-.607.356-1.188.942-.982l.093.04 18 9a.75.75 0 0 1 .097 1.283l-.097.058-18 9c-.583.291-1.217-.244-1.065-.847l.03-.096L5.694 12 2.299 3.272 5.694 12ZM4.402 4.54l2.61 6.71h6.627a.75.75 0 0 1 .743.648l.007.102a.75.75 0 0 1-.649.743l-.101.007H7.01l-2.609 6.71L19.322 12 4.401 4.54Z"); svg.append(p); return svg; };
+    const send = h("button", { type: "submit", class: "fd-send", "data-testid": "send" }, sendIcon(), sendLabel);
     const status = h("p", { class: "fd-muted fd-small", role: "status", "data-testid": "sent", hidden: true });
     const hint = h("p", { class: "fd-muted fd-small", "data-testid": "composer-hint", id: "fd-reply-hint", hidden: true });
     box.setAttribute("aria-describedby", "fd-reply-hint");
-    const composer = h("form", { class: "fd-composer", novalidate: true }, box, hint, h("div", { class: "fd-actions" }, status, send));
+    const composeBox = h("div", { class: "fd-compose-box", "data-testid": "compose-box" }, box, send);
+    const grow = () => { box.style.height = "auto"; box.style.height = Math.min(240, Math.max(32, box.scrollHeight)) + "px"; };
+    box.addEventListener("input", grow);
+    const composer = h("form", { class: "fd-composer", novalidate: true }, composeBox, hint, status);
     Object.assign(view, { title, badgeSlot, actionSlot, notice, list, olderSlot, scroller, jump, box, send, status, composer, hint });
     clear(main).append(h("div", { class: "fd-topic" },
-      h("div", { class: "fd-topic-head" }, h("a", { class: "fd-btn fd-ghost", href: backHref(), text: t("back") }), title, badgeSlot, actionSlot),
+      h("div", { class: "fd-topic-head" }, (() => { // chevron-left-outline from Chatwoot's FluentIcon set; the word stays for screen readers
+        const ns = "http://www.w3.org/2000/svg"; const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "24"); svg.setAttribute("height", "24"); svg.setAttribute("aria-hidden", "true");
+        const p = document.createElementNS(ns, "path"); p.setAttribute("fill", "currentColor"); p.setAttribute("d", "M15.53 4.22a.75.75 0 0 1 0 1.06L8.81 12l6.72 6.72a.75.75 0 1 1-1.06 1.06l-7.25-7.25a.75.75 0 0 1 0-1.06l7.25-7.25a.75.75 0 0 1 1.06 0Z"); svg.append(p);
+        return h("a", { class: "fd-back", href: backHref() }, svg, h("span", { class: "fd-sr", text: t("back") }));
+      })(), title, badgeSlot, actionSlot),
       notice, h("div", { class: "fd-thread-wrap" }, scroller, jump), composer));
+    requestAnimationFrame(grow); // a kept draft may be several lines
     scroller.addEventListener("scroll", () => {
       view.atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
       if (view.atBottom) jump.hidden = true;
@@ -396,17 +460,17 @@ export function mountFoyerdesk(root, options = {}) {
       const text = box.value.trim();
       if (!text || view.sending) return; // a second Ctrl+Enter while sending must not send again
       if (!s.replyDraft || s.replyDraft.message !== text) s.replyDraft = { requestId: newRequestId(), message: text };
-      view.sending = true; send.disabled = true; send.textContent = t("sending"); notice.hidden = true;
+      view.sending = true; send.disabled = true; sendLabel.textContent = t("sending"); notice.hidden = true;
       const mine = s.epoch;
       const res = await api.reply(id, { requestId: s.replyDraft.requestId, message: text });
       if (mine !== s.epoch || s.view !== view) return;
-      view.sending = false; send.disabled = false; send.textContent = t("send");
+      view.sending = false; send.disabled = false; sendLabel.textContent = t("send");
       if (res.status === 401) return endSession("expired");
       if (res.status === 404) { notice.hidden = false; notice.textContent = t("topicNotFound"); return; }
       if (res.status === 200) {
         s.replyDraft = null;
         // Only what was sent is removed: words typed while the answer was on its way stay.
-        if (box.value.trim() === text) { box.value = ""; saveDraft("reply-" + id, {}); } else saveDraft("reply-" + id, { message: box.value }); status.hidden = false; status.textContent = t("sent"); await pullTopic(view, true); loadRecent(); return; }
+        if (box.value.trim() === text) { box.value = ""; grow(); saveDraft("reply-" + id, {}); } else saveDraft("reply-" + id, { message: box.value }); status.hidden = false; status.textContent = t("sent"); await pullTopic(view, true); loadRecent(); return; }
       notice.hidden = false; notice.textContent = errorText(res);
     });
     box.addEventListener("input", () => { status.hidden = true; });
@@ -439,13 +503,25 @@ export function mountFoyerdesk(root, options = {}) {
     const el = view.scroller; const before = keepFrom ? { height: el.scrollHeight, top: el.scrollTop } : null;
     clear(view.list);
     if (!view.messages.length) view.list.append(h("li", { class: "fd-muted fd-center", text: t("noMessages") }));
+    // Built from the Chatwoot widget (widget/assets/scss/views/_conversation.scss, UserMessageBubble, AgentMessageBubble): bubbles of 20 px radius,
+    // a follow-up bubble of the same sender flattens the corner next to the previous one, 2 px inside a group and 16 px between groups,
+    // the support person's name above the first bubble of a group and a 24 px avatar beside the last. The time sits inside the bubble (dashboard Base.vue, MessageMeta.vue).
+    const day = (m) => (Number.isFinite(m?.at) ? dayLabel(m.at) : null);
     view.messages.forEach((m, i) => {
       const mine = m.direction === "visitor";
-      const prev = view.messages[i - 1];
-      if (Number.isFinite(m.at) && (!Number.isFinite(prev?.at) || dayLabel(prev.at) !== dayLabel(m.at))) view.list.append(h("li", { role: "separator", class: "fd-day", "aria-label": dayLabel(m.at), text: dayLabel(m.at) }));
-      view.list.append(h("li", { class: "fd-msg " + (mine ? "fd-mine" : "fd-theirs"), "data-testid": "message" },
-        h("span", { class: "fd-meta fd-small fd-muted", text: (mine ? t("you") : m.author ? t("teamNamed", { name: m.author }) : t("team")) + (Number.isFinite(m.at) ? " · " + when(m.at) : "") }),
-        h("p", { class: "fd-bubble", text: m.text })));
+      const prev = view.messages[i - 1], next = view.messages[i + 1];
+      const newDay = Number.isFinite(m.at) && (!Number.isFinite(prev?.at) || day(prev) !== day(m));
+      if (newDay) view.list.append(h("li", { class: "fd-day", text: dayLabel(m.at) }));
+      const follows = !!prev && !newDay && (prev.direction === "visitor") === mine;
+      const last = !(next && (next.direction === "visitor") === mine && (!Number.isFinite(next.at) || day(next) === day(m)));
+      const name = mine ? t("you") : m.author ? t("teamNamed", { name: m.author }) : t("team");
+      const bubble = h("p", { class: "fd-bubble" }, h("span", { class: "fd-bubble-text", text: m.text }), Number.isFinite(m.at) ? h("time", { class: "fd-bubble-time", datetime: new Date(m.at * 1000).toISOString(), text: clock(m.at) }) : null);
+      const column = h("div", { class: "fd-msg-col" },
+        mine || follows ? h("span", { class: "fd-sr", text: name + ": " }) : h("span", { class: "fd-sender", text: name }),
+        bubble);
+      view.list.append(h("li", { class: "fd-msg " + (mine ? "fd-mine" : "fd-theirs") + (follows ? " fd-follow" : " fd-first") + (last ? " fd-last" : ""), "data-testid": "message" },
+        mine ? null : h("span", { class: "fd-msg-avatar fd-av-" + avatarIndex(name), "aria-hidden": "true", ...(last ? {} : { style: "visibility:hidden" }), text: initials(m.author || name) }),
+        column));
     });
     clear(view.olderSlot);
     if (view.hasMore) view.olderSlot.append(h("button", { type: "button", class: "fd-btn fd-ghost", "data-testid": "load-earlier", onclick: () => loadEarlier(view), text: t("loadEarlier") }));
@@ -508,7 +584,7 @@ export function mountFoyerdesk(root, options = {}) {
     const res = await (action === "resolve" ? api.resolve(view.id) : api.reopen(view.id));
     if (mine !== s.epoch || s.view !== view) return;
     if (res.status === 401) return endSession("expired");
-    if (res.status === 200) { applyTopic(view, { topic: { ...view.topic, status: res.data.status, actions: res.data.actions } }); loadRecent(); return; }
+    if (res.status === 200) { applyTopic(view, { topic: { ...view.topic, status: res.data.status, actions: res.data.actions } }); refreshLists(); return; }
     view.notice.hidden = false; view.notice.textContent = errorText(res);
   }
 
@@ -517,18 +593,9 @@ export function mountFoyerdesk(root, options = {}) {
     if (!s.signedIn) return;
     if (Date.now() - s.lastRun < MIN_GAP_MS) { clearTimeout(s.timers.gap); s.timers.gap = setTimeout(() => refresh(changedId), MIN_GAP_MS); return; }
     s.lastRun = Date.now();
-    loadRecent();
+    refreshLists();
     const v = s.view;
-    if (v?.kind === "list") viewListQuiet(v);
     if (v?.kind === "topic" && (changedId === null || changedId === v.id)) pullTopic(v);
-  }
-  async function viewListQuiet(view) {
-    const mine = s.epoch;
-    const res = await api.topics(view.tab, view.page);
-    if (mine !== s.epoch || s.view !== view) return;
-    if (res.status === 401) return endSession("expired");
-    const body = main.querySelector('[data-testid="topic-list"]');
-    if (res.status === 200 && body) renderList(body, res.data, view.tab, view.page, view);
   }
   function scheduleSafety() {
     clearTimeout(s.timers.safety);
@@ -573,5 +640,5 @@ export function mountFoyerdesk(root, options = {}) {
   window.addEventListener("pointerdown", onPointer); listeners.push([window, "pointerdown", onPointer]);
 
   boot();
-  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); document.title = baseTitle; wrap.remove(); } };
+  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); document.title = baseTitle; for (const el of inerted) el.inert = false; wrap.remove(); } };
 }

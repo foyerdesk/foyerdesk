@@ -23,5 +23,5 @@ State on 2026-11-24, when the repository became public. The previous private rep
 ## Still open
 The full list of open items is in [ROADMAP.md](ROADMAP.md). Short version:
 1. Check "FoyerDesk" against trademark registers. No other GitHub repository and no unscoped npm package of that name was found on 2026-11-24; the npm scope `@foyerdesk` is reserved.
-2. `examples/lavatti/wrangler.jsonc` contains one site's Cloudflare account id and sign-in client id (neither is a secret). Replace them with placeholders if you do not want them public.
+2. Done 2026-11-25: the real deployment settings of the first site were moved out of this repository; only `examples/generic/wrangler.jsonc` with placeholders is public.
 3. Review the Dependabot pull requests when they appear, including the major `jose` upgrade.

@@ -14,12 +14,13 @@
   },
   "scripts": {
     "test": "playwright test",
-    "test:i18n": "node --test test/i18n.test.mjs",
+    "test:i18n": "node --test test/i18n.test.mjs test/accent.test.mjs",
     "test:real": "node test/live/real-worker.mjs ../worker/.build/worker.js",
     "demo": "node demo/server.mjs",
     "media": "mkdir -p ../../.media ../../docs/screenshots && SHOTS=../../.media playwright test media && sh scripts/gif.sh ../../.media && cp ../../.media/*.png ../../.media/demo.gif ../../docs/screenshots/ && node -e \"require('fs').unlinkSync('../../docs/screenshots/palette.png')\""
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "1.64.1"
   }
 }

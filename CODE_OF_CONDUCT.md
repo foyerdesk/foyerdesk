@@ -1,0 +1,3 @@
+# Code of conduct
+
+We want this project to be a respectful place for everyone who uses or contributes to it. Be considerate, assume good intent, accept criticism of ideas without taking it personally, and do not harass, insult or discriminate against anyone. Maintainers may remove comments, issues or contributions that break these rules and may block repeat offenders. Report a problem privately to the maintainers through the repository's Security tab ("Report a vulnerability" is for security; for conduct, use a private message to a maintainer on GitHub). This text is a short statement of intent; it may be replaced by the Contributor Covenant before the first release.

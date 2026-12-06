@@ -5,6 +5,7 @@ This product includes software developed at Lavatti (https://lavatti.com).
 
 Third-party material
 - jose (MIT) - JWT verification.
+- Design values (colour scales, avatar palette, spacing and type sizes of list rows, bubbles, tabs and the composer) read from Chatwoot v4.20.1, https://github.com/chatwoot/chatwoot, MIT licence, Copyright (c) 2017-2026 Chatwoot Inc. Only values are used, in plain CSS; no Chatwoot source file is copied. The `enterprise/` directory of Chatwoot is under another licence and is not used. Provenance per value: docs/UI_SOURCE_MAP.md.
 - Ideas and screen structure studied from DelvyG/chatwoot-portal. That repository has no licence file, so no rights are
   granted by it. The Foyerdesk owner relayed the author's verbal agreement on 2026-11-24; this is not a written licence
   and has not been confirmed in writing. No file is copied and the code is written independently. A written

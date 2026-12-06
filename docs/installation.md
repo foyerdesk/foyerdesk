@@ -31,7 +31,7 @@ Follow [chatwoot-integration.md](chatwoot-integration.md): an API-channel inbox,
 Follow [authentication.md](authentication.md).
 
 ## 5. Deploy the Worker
-1. Copy `examples/generic/wrangler.jsonc` (every value to change starts with `CHANGE`; `examples/lavatti/wrangler.jsonc` is a real deployment, with someone else's account id and client id, for reference only). `main` is relative to the file: if you move the copy, fix that path. Change `name`, `account_id`, the two `routes` and the `vars` (see [configuration.md](configuration.md)). Keep the Durable Object bindings and migrations.
+1. Copy `examples/generic/wrangler.jsonc` (every value to change starts with `CHANGE`). `main` is relative to the file: if you move the copy, fix that path. Change `name`, `account_id`, the two `routes` and the `vars` (see [configuration.md](configuration.md)). Keep the Durable Object bindings and migrations.
 2. Deploy once first (step 3 below), then store the secrets. Wrangler offers to create an empty Worker if you set a secret before the first deploy. Until the secrets exist, sign-in and the webhook answer with an error (`client_secret_unavailable`, `webhook_secret_unavailable`); that is expected.
    Secrets:
    ```
@@ -53,7 +53,7 @@ Copy `packages/ui/src/foyerdesk.js`, `api.js`, `dom.js`, `i18n/` and `foyerdesk.
   mountFoyerdesk(document.getElementById("support"), { brand: "Support", loginUrl: "/api/auth/login?returnTo=%2Fsupport" });
 </script>
 ```
-Options: `lang`, `apiBase`, `authBase`, `loginUrl`, `brand`, `headingLevel` (1 to 6, the level of the screen heading; default 1). `?src=<value>` on the page address (letters, digits, `_`, `-`, up to 32) is passed on with the sign-in link and stored on the contact as the source. Colours are CSS variables on `.fd`; a dark page adds the class `dark` on `<html>`.
+Options: `lang`, `apiBase`, `authBase`, `loginUrl`, `brand`, `accent` (your brand colour, see [branding.md](branding.md)), `headingLevel` (1 to 6, the level of the screen heading; default 1). `?src=<value>` on the page address (letters, digits, `_`, `-`, up to 32) is passed on with the sign-in link and stored on the contact as the source. Colours are CSS variables on `.fd`; a dark page adds the class `dark` on `<html>`.
 
 ## 7. Verify before announcing
 1. Open the page, sign in, create a topic, answer it from Chatwoot: the reply must appear within seconds without reloading.

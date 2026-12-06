@@ -115,3 +115,23 @@ test("forms and rating requests are not shown to the customer, text and emailed 
   const page = t.topicPage({ payload: [conv({ id: 9, status: "resolved", messages: [{ message_type: 3, content_type: "input_csat", content: "Please rate the conversation", private: false }] })], meta: { all_count: 1 } }, mapping, 1);
   assert.equal(page.topics[0].preview, "");
 });
+
+test("preview: when the last message is a system line, the preview is the last message the customer can see (Chatwoot's last_non_activity_message)", () => {
+  const page = t.topicPage({ payload: [
+    conv({ id: 1, messages: [{ message_type: 2, content: "Assigned to Stan by Default Policy", private: false }], last_non_activity_message: { message_type: 1, content: "Thank you for your message.", private: false, content_type: "text" } }),
+    conv({ id: 2, messages: [{ message_type: 2, content: "System reopened the conversation", private: false }], last_non_activity_message: { message_type: 0, content: "PROBE one more thing", private: false, content_type: "text" } }),
+  ], meta: { all_count: 2 } }, mapping, 1);
+  const by = Object.fromEntries(page.topics.map((x) => [x.id, x]));
+  assert.equal(by[1].preview, "Thank you for your message.");
+  assert.equal(by[1].unread, true);    // a reply from the team the customer has not seen
+  assert.equal(by[2].preview, "PROBE one more thing");
+  assert.equal(by[2].unread, false);   // the customer's own message
+});
+
+test("preview: an internal note or a form is never used as the preview, not even through last_non_activity_message", () => {
+  const page = t.topicPage({ payload: [
+    conv({ id: 1, messages: [{ message_type: 2, content: "Assigned", private: false }], last_non_activity_message: { message_type: 1, content: "secret internal note", private: true, content_type: "text" } }),
+    conv({ id: 2, messages: [{ message_type: 2, content: "Assigned", private: false }], last_non_activity_message: { message_type: 3, content: "Please rate the conversation", private: false, content_type: "input_csat" } }),
+  ], meta: { all_count: 2 } }, mapping, 1);
+  assert.deepEqual(page.topics.map((x) => x.preview), ["", ""]);
+});

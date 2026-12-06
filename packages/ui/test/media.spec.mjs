@@ -59,7 +59,7 @@ test("screenshots", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/"); await page.getByTestId("topic-row").first().waitFor();
   await shot(page, "06-mobile-list");
-  await page.goto("/#/topic/7"); await page.getByText("Please check the new file.").first().waitFor();
+  await page.goto("/#/topic/7"); await page.getByTestId("thread").getByText("Please check the new file.").first().waitFor();
   await shot(page, "07-mobile-conversation");
 });
 
@@ -70,7 +70,7 @@ test("demo animation", async ({ browser }, info) => {
   const api = await mockApi(page, { topics: topics(), messages: thread(), account });
   const pause = (ms) => page.waitForTimeout(ms);
   await page.goto("/"); await page.getByTestId("topic-row").first().waitFor(); await pause(1500);
-  await page.getByTestId("topic-row").first().getByRole("link").click();
+  await page.getByTestId("topic-row").first().click();
   await page.getByText("Please check the new file.").first().waitFor(); await pause(1500);
   await page.getByLabel("Reply", { exact: true }).pressSequentially("The new file is perfect, thank you!", { delay: 45 }); await pause(500);
   await page.getByTestId("send").click(); await pause(1500);
