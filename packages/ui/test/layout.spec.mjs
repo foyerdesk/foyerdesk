@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockApi, msg, row } from "./mock.mjs";
+import { mockApi, msg, row, openAccountMenu } from "./mock.mjs";
 
 // The portal is an application, like the Chatwoot dashboard, not a block inside a web page:
 // it fills the window with its own background, the person's block is pinned at the bottom of the left column
@@ -39,7 +39,7 @@ test("desktop: left column 200 px, list 340 px, conversation takes the rest; the
   expect(me.x + me.width).toBeLessThanOrEqual(200);
   expect(Math.round(me.y + me.height)).toBeGreaterThanOrEqual(vp.height - 8); // at the very bottom of the left column
   await expect(page.getByTestId("account-card")).toContainText("Alex Example");
-  await expect(page.getByTestId("sign-out")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("account-menu-button")).toBeInViewport({ ratio: 1 });
   const av = await box(page, '[data-testid="account-card"] .fd-avatar, [data-testid="account-card"] .fd-initials');
   expect([Math.round(av.width), Math.round(av.height)]).toEqual([32, 32]);
 });
@@ -55,7 +55,7 @@ test("desktop: the person's block does not move when the conversation or the lis
   await page.getByTestId("topic-list").evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const after = await box(page, '[data-testid="account-card"]');
   expect(after).toEqual(before);
-  await expect(page.getByTestId("sign-out")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("account-menu-button")).toBeInViewport({ ratio: 1 });
 });
 
 test("phone: the list is a full screen with the person's block pinned at the bottom; a conversation is a full screen of its own", async ({ page }, info) => {

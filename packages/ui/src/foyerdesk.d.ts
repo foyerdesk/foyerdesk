@@ -12,6 +12,10 @@ export interface FoyerdeskOptions {
   homeUrl?: string;
   /** The site's brand colour, "#rrggbb". Anything else is ignored. Text on it stays readable in both themes. */
   accent?: string;
+  /** Colour scheme before the person chooses one in the account menu: "auto" (default, follows the system like the Chatwoot dashboard), "light", "dark", or "host" when the site manages the "dark" class itself and the portal must not touch it. */
+  theme?: "auto" | "light" | "dark" | "host";
+  /** Tab icon, an https address or a path on the same site. Used only when the page has no icon of its own; without it the FoyerDesk mark that ships with the UI is used. */
+  iconUrl?: string;
   /** 1 (default) or 2: use 2 when the host page already has its own h1. */
   headingLevel?: 1 | 2;
 }

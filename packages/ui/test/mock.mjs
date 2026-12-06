@@ -50,3 +50,6 @@ export async function mockApi(page, { signedIn = true, topics = [row(1)], messag
   return st;
 }
 export { msg };
+
+// The person's block is one button with a menu (as the Chatwoot sidebar profile): open it before using what is inside.
+export const openAccountMenu = async (page) => { const b = page.getByTestId("account-menu-button"); if ((await b.getAttribute("aria-expanded")) !== "true") await b.click(); };

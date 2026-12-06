@@ -62,3 +62,8 @@ Tests (Playwright on a static harness page with the API mocked to the Worker's c
 3. The block at the bottom left was ruled "cosmetic" against the owner's intent, and the rule that the portal is a Chatwoot-style application was not applied to the frame.
 4. Screenshots of our own mock-ups were reviewed, never side by side with the live Chatwoot dashboard.
 Countermeasures: `layout.spec.mjs` checks geometry (200 / 340 / rest, account block bottom left, phone one screen at a time, background page inert); every frame element has a row in UI_SOURCE_MAP.md; a screenshot of the live Chatwoot dashboard is compared with the portal before any release.
+
+
+## Gaps against the Chatwoot dashboard, status 2026-12-07
+Done: application frame, colours, accent, avatar colours, composer, tabs, topic header, dark theme that follows the system with a choice in the menu, profile menu, tab icon, long brand names.
+Open (checked against `foyerdesk-references/chatwoot-v4.20.1`, none started): keyboard shortcuts dialog (`SidebarProfileMenu` item), collapsible sidebar (`isCollapsed`), unread count in the tab title is done but not in the favicon, right-to-left languages, more interface languages than English, attachments, CSAT.

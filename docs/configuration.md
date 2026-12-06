@@ -44,4 +44,4 @@ Settings are Cloudflare Worker **variables** (not secret, in the wrangler file) 
 Session: 30 minutes without use, 8 hours at most. Subject 3 to 120 characters, message up to 3000. At most 10 unresolved topics per customer. 25 topics a page, 20 messages a page. Emailed link valid 15 minutes, 3 links per address and 10 per IP in 10 minutes. After sign-in the visitor can only be sent back to a path listed in `RETURN_PATHS` (default `/support`); a failed sign-in is reported on the first one.
 
 ## Screens
-`mountFoyerdesk(element, { lang, apiBase, authBase, loginUrl, brand, accent })` (see [branding.md](branding.md) for `brand` and `accent`). Languages: add `packages/ui/src/i18n/<code>.js` next to `en.js`, register it in `i18n/index.js`; a test fails when a key is missing or extra. Only English exists today.
+`mountFoyerdesk(element, { lang, apiBase, authBase, loginUrl, brand, accent, theme, iconUrl, logoUrl, homeUrl })` (see [branding.md](branding.md) for `brand`, `accent`, `theme` and `iconUrl`). Languages: add `packages/ui/src/i18n/<code>.js` next to `en.js`, register it in `i18n/index.js`; a test fails when a key is missing or extra. Only English exists today.

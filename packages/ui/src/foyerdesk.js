@@ -4,6 +4,8 @@ import { h, clear } from "./dom.js";
 import { createApi, newRequestId } from "./api.js";
 import { translator } from "./i18n/index.js";
 import { accentVars } from "./accent.js";
+import { createTheme } from "./theme.js";
+import { icon } from "./icons.js";
 
 const SAFETY_MS = 300_000;   // double-check with the live connection open
 const FALLBACK_MS = 20_000;  // checks without it, tab visible
@@ -38,6 +40,17 @@ function builtInMark() {
     el("path", { fill: "#fff", stroke: "#7DB3F5", "stroke-width": "5", "stroke-linejoin": "round", d: "M91 77h108c19 0 34 15 34 34v53c0 18-12 32-29 37l-83 26c-13 4-26-6-26-20V111c0-19-15-34-34-34z" }),
     el("g", { fill: "#2563EB" }, el("circle", { cx: "125", cy: "137", r: "9" }), el("circle", { cx: "157", cy: "137", r: "9" }), el("circle", { cx: "189", cy: "137", r: "9" })));
 }
+// Every page that mounts the portal gets a tab icon. A page that already has its own is left alone; otherwise the FoyerDesk mark that ships next to this file
+// is used (an address on the same site, so a strict Content-Security-Policy allows it), or options.iconUrl when the site gives one.
+function ensureIcons(iconUrl) {
+  if (document.head.querySelector('link[rel~="icon"]')) return [];
+  const own = safeLogo(iconUrl);
+  const set = own ? [{ rel: "icon", href: own }] : [
+    { rel: "icon", type: "image/svg+xml", href: new URL("./favicon.svg", import.meta.url).href },
+    { rel: "icon", type: "image/png", sizes: "32x32", href: new URL("./favicon-32.png", import.meta.url).href },
+    { rel: "apple-touch-icon", href: new URL("./apple-touch-icon.png", import.meta.url).href }];
+  return set.map((attrs) => { const link = h("link", attrs); document.head.append(link); return link; });
+}
 const initials = (name) => (String(name ?? "").trim().split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase() || "?");
 
 export function mountFoyerdesk(root, options = {}) {
@@ -64,6 +77,8 @@ export function mountFoyerdesk(root, options = {}) {
     newDraft: null, replyDraft: null, view: null,
   };
   const wrap = h("div", { class: "fd" });
+  const theme = createTheme(options.theme); // light, dark or the system, like the Chatwoot dashboard; options.theme "host" leaves it to the site
+  const tabIcons = ensureIcons(options.iconUrl);
   // The site owner's accent colour (options.accent, "#rrggbb"); anything else is ignored. The derived values keep text readable in both themes.
   const accent = accentVars(options.accent);
   if (accent) for (const [name, value] of Object.entries(accent)) wrap.style.setProperty(name, value);
@@ -238,7 +253,8 @@ export function mountFoyerdesk(root, options = {}) {
   function buildShell() {
     clear(wrap);
     delete wrap.dataset.state;
-    asideCard = h("div", { class: "fd-account", "data-testid": "account-card" });
+    s.menuOpen = false;
+    asideCard = h("div", { class: "fd-account", "data-testid": "account-card", onkeydown: onAccountKey });
     paneBox = h("section", { class: "fd-listcol", "data-testid": "topic-pane", "aria-label": t("topics") });
     badgeBox = h("div", { class: "fd-badgebox" });
     const top = h("div", { class: "fd-side-top" }, brandBlock("fd-brandrow-side"),
@@ -251,21 +267,53 @@ export function mountFoyerdesk(root, options = {}) {
     renderAccount(); renderRecent(); renderPane();
   }
 
+  // The person's block is the Chatwoot sidebar profile (components-next/sidebar/SidebarProfileMenu.vue): one button with the avatar, name and e-mail,
+  // and a menu above it with the appearance choice and Sign out. The menu is a real ARIA menu: arrow keys, Home/End, Escape returns to the button.
+  let acctBtn = null, acctMenu = null;
+  const menuItems = () => (acctMenu ? [...acctMenu.querySelectorAll('[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)')] : []);
+  function setMenu(open, focus = null) {
+    s.menuOpen = open;
+    if (!acctBtn || !acctMenu) return;
+    acctMenu.hidden = !open; acctBtn.setAttribute("aria-expanded", String(open)); acctBtn.classList.toggle("fd-open", open);
+    if (open && focus) { const items = menuItems(); (focus === "last" ? items.at(-1) : items[0])?.focus(); }
+    if (!open && focus === "button") acctBtn.focus();
+  }
+  function onAccountKey(e) {
+    if (!s.menuOpen) { if (e.target === acctBtn && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setMenu(true, e.key === "ArrowUp" ? "last" : "first"); } return; }
+    const items = menuItems(), i = items.indexOf(document.activeElement);
+    const go = (n) => { e.preventDefault(); items[n]?.focus(); };
+    if (e.key === "Escape") { e.preventDefault(); setMenu(false, "button"); }
+    else if (e.key === "ArrowDown") go((i + 1) % items.length);
+    else if (e.key === "ArrowUp") go((i <= 0 ? items.length : i) - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(items.length - 1);
+    else if (e.key === "Tab") setMenu(false);
+  }
+  function chooseTheme(key) { theme.set(key); setMenu(false); renderAccount(); acctBtn?.focus(); }
+
   function renderAccount() {
     const a = s.account ?? {};
     const name = a.name || a.email || "";
-    clear(asideCard).append(
-      h("div", { class: "fd-account-row" },
-        safeImage(a.picture) ? h("img", { class: "fd-avatar", src: safeImage(a.picture), alt: "", referrerpolicy: "no-referrer", onerror: (e) => e.target.replaceWith(h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) })) })
-          : h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) }),
-        h("div", { class: "fd-account-text" },
-          h("p", { class: "fd-strong", text: name || t("signedIn") }),
-          a.name && a.email ? h("p", { class: "fd-muted fd-small", text: a.email }) : null,
-          h("p", { class: "fd-small fd-signedline" }, h("span", { class: "fd-dot", "aria-hidden": "true" }), " " + t("signedIn"), " ",
-            a.provider ? h("span", { class: "fd-chip", "data-testid": "account-provider", text: t("via", { provider: ({ linkedin: "LinkedIn", google: "Google", email: "email" })[a.provider] ?? a.provider }) }) : null))),
-      h("div", { class: "fd-account-actions" },
-        h("button", { type: "button", class: "fd-btn fd-ghost fd-signout", "data-testid": "sign-out", onclick: signOut, text: t("signOut") }),
-        options.homeUrl ? h("a", { class: "fd-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null));
+    const avatar = safeImage(a.picture) ? h("img", { class: "fd-avatar", src: safeImage(a.picture), alt: "", referrerpolicy: "no-referrer", onerror: (e) => e.target.replaceWith(h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) })) })
+      : h("span", { class: "fd-avatar fd-initials", "aria-hidden": "true", text: initials(name) });
+    const item = (attrs, iconName, label, trailing) => h(attrs.href ? "a" : "button", { class: "fd-menu-item", ...(attrs.href ? {} : { type: "button" }), ...attrs }, icon(iconName), h("span", { class: "fd-menu-text", text: label }), trailing ?? null);
+    const themes = [["light", "sun", "themeLight"], ["dark", "moon", "themeDark"], ["auto", "monitor", "themeSystem"]];
+    acctBtn = h("button", { type: "button", class: "fd-account-btn", "data-testid": "account-menu-button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "fd-account-menu", onclick: () => setMenu(!s.menuOpen) },
+      avatar,
+      h("span", { class: "fd-account-text" },
+        h("span", { class: "fd-account-name", text: name || t("signedIn") }),
+        a.name && a.email ? h("span", { class: "fd-account-mail", text: a.email }) : null));
+    acctMenu = h("div", { id: "fd-account-menu", class: "fd-menu", role: "menu", "aria-label": t("accountMenu"), "data-testid": "account-menu", hidden: true },
+      h("p", { class: "fd-menu-info fd-small", role: "none" }, h("span", { class: "fd-dot", "aria-hidden": "true" }), " " + t("signedIn"), " ",
+        a.provider ? h("span", { class: "fd-chip", "data-testid": "account-provider", text: t("via", { provider: ({ linkedin: "LinkedIn", google: "Google", email: "email" })[a.provider] ?? a.provider }) }) : null),
+      theme.host ? null : h("div", { class: "fd-menu-group", role: "group", "aria-label": t("appearance") },
+        h("p", { class: "fd-menu-label", "aria-hidden": "true", text: t("appearance") }),
+        themes.map(([key, ic, label]) => item({ role: "menuitemradio", "aria-checked": String(theme.scheme === key), "data-testid": "theme-" + key, onclick: () => chooseTheme(key) }, ic, t(label), theme.scheme === key ? icon("check") : null))),
+      h("hr", { class: "fd-menu-sep", role: "separator" }),
+      options.homeUrl ? item({ role: "menuitem", href: options.homeUrl, "data-testid": "home-link" }, "back", t("backToSite")) : null,
+      item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")));
+    clear(asideCard).append(acctBtn, acctMenu);
+    setMenu(!!s.menuOpen);
   }
 
   function renderRecent() {
@@ -339,7 +387,8 @@ export function mountFoyerdesk(root, options = {}) {
     if (signingOut) return;
     signingOut = true;
     const button = asideCard.querySelector('[data-testid="sign-out"]');
-    if (button) { button.disabled = true; button.textContent = t("signingOut"); }
+    const label = button?.querySelector(".fd-menu-text");
+    if (button) { button.disabled = true; if (label) label.textContent = t("signingOut"); }
     asideCard.querySelector('[data-testid="signout-error"]')?.remove();
     const mine = s.epoch;
     const res = await api.logout();
@@ -347,8 +396,8 @@ export function mountFoyerdesk(root, options = {}) {
     if (mine !== s.epoch) return;
     // 401, 403 and 404 mean the session is already gone: the visitor is signed out, which is what was asked for.
     if ((res.status >= 200 && res.status < 300) || [401, 403, 404].includes(res.status)) { clearDrafts(); endSession("signedOut"); return; }
-    if (button) { button.disabled = false; button.textContent = t("signOut"); }
-    asideCard.append(h("p", { class: "fd-error fd-small", role: "alert", "data-testid": "signout-error", text: t("signOutFailed") }));
+    if (button) { button.disabled = false; if (label) label.textContent = t("signOut"); }
+    (acctMenu ?? asideCard).append(h("p", { class: "fd-error fd-small", role: "alert", "data-testid": "signout-error", text: t("signOutFailed") }));
   }
 
   // ---------- routing ----------
@@ -638,7 +687,9 @@ export function mountFoyerdesk(root, options = {}) {
   };
   document.addEventListener("visibilitychange", onVisibility); listeners.push([document, "visibilitychange", onVisibility]);
   window.addEventListener("pointerdown", onPointer); listeners.push([window, "pointerdown", onPointer]);
+  const onOutside = (e) => { if (s.menuOpen && asideCard && !asideCard.contains(e.target)) setMenu(false); };
+  document.addEventListener("pointerdown", onOutside); listeners.push([document, "pointerdown", onOutside]);
 
   boot();
-  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); document.title = baseTitle; for (const el of inerted) el.inert = false; wrap.remove(); } };
+  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); document.title = baseTitle; for (const el of inerted) el.inert = false; theme.destroy(); for (const link of tabIcons) link.remove(); wrap.remove(); } };
 }

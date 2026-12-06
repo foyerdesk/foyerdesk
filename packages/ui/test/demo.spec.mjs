@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openAccountMenu } from "./mock.mjs";
 
 // The demo server (npm run demo) is the first thing a new user runs, so it is tested too. It uses its own port and state.
 test.describe.configure({ mode: "serial" });
@@ -17,6 +18,7 @@ test("demo: topics show, a new topic and a reply work, resolve and sign out", as
   await expect(page.getByTestId("message").getByText("One more thing", { exact: true })).toBeVisible(); // the list preview repeats it, so the check is inside the conversation
   await page.getByRole("button", { name: "Mark as resolved" }).click();
   await expect(page.getByTestId("topic-status")).toHaveText("Resolved");
+  await openAccountMenu(page);
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("guest-title")).toHaveText("You have signed out");
   await page.getByRole("link", { name: "Sign in again" }).click();

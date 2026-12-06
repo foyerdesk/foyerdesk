@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockApi, msg, row } from "./mock.mjs";
+import { mockApi, msg, row, openAccountMenu } from "./mock.mjs";
 
 const open = (page, path = "/") => page.goto(path);
 // On a desktop the list is always beside the conversation and Back is hidden; on a phone it is the way to the list.
@@ -7,7 +7,7 @@ const goBack = async (page) => { const link = page.getByRole("link", { name: "Ba
 const many = (n, over = {}) => Array.from({ length: n }, (_, i) => row(i + 1, over));
 
 // Like in Chatwoot's phone layout the account block lives in the list screen: inside a topic the visitor goes Back first.
-const signOut = async (page) => { const out = page.getByTestId("sign-out"); if (!(await out.isVisible())) await page.locator(".fd-back").click(); await out.click(); };
+const signOut = async (page) => { if (!(await page.getByTestId("account-menu-button").isVisible())) await page.locator(".fd-back").click(); await openAccountMenu(page); await page.getByTestId("sign-out").click(); };
 
 test("guest: one Sign in link, the reason, no topics and no timer checks", async ({ page }) => {
   await page.clock.install();
@@ -204,6 +204,7 @@ test("sign out: notice and focus, the live connection closes, nothing is asked a
   const api = await mockApi(page);
   await open(page);
   await expect.poll(() => api.sockets.length).toBe(1);
+  await openAccountMenu(page);
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("guest-title")).toHaveText("You have signed out");
   await expect(page.getByTestId("guest-notice")).toHaveText("Your conversation is saved and will be here when you sign in again. On a shared computer, also sign out of the account you used to sign in, for example Google or LinkedIn.");
@@ -227,6 +228,7 @@ test("sign out: a refresh that was already running cannot bring the dashboard ba
   slow = true;
   api.sockets[0].send("changed");
   await page.waitForTimeout(200);
+  await openAccountMenu(page);
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("guest-title")).toHaveText("You have signed out");
   await page.waitForTimeout(2200);
@@ -352,7 +354,7 @@ test("dark host page: the panel, cards, rows and badges use dark colours with re
   await expect(page.getByTestId("topic-row")).toHaveCount(2);
   const lum = (css) => { const m = css.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
   const colours = await page.evaluate(() => { const g = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
-    return { panel: g(".fd", "backgroundColor"), card: g(".fd-listcol", "backgroundColor"), rowHover: g(".fd-rows", "backgroundColor") || "rgb(0, 0, 0)", text: g(".fd-strong", "color"), muted: g(".fd-small.fd-muted", "color"), subject: g(".fd-row-subject", "color"), preview: g(".fd-row-preview", "color") }; });
+    return { panel: g(".fd", "backgroundColor"), card: g(".fd-listcol", "backgroundColor"), rowHover: g(".fd-rows", "backgroundColor") || "rgb(0, 0, 0)", text: g(".fd-strong", "color"), muted: g(".fd-account-mail", "color"), subject: g(".fd-row-subject", "color"), preview: g(".fd-row-preview", "color") }; });
   for (const k of ["panel", "card", "rowHover"]) expect(lum(colours[k]), k).toBeLessThan(0.1);
   for (const k of ["text", "muted", "subject", "preview"]) expect(lum(colours[k]), k).toBeGreaterThan(0.3);
 });
@@ -377,14 +379,14 @@ test("a long name and a long email are cut with an ellipsis inside the account i
   await mockApi(page, { account: { name: "Alexandrina Montgomery-Featherstonehaugh (temporary)", email: "alexandrina.montgomery-featherstonehaugh@a-very-long-company-domain.example", provider: "email", picture: null } });
   await open(page);
   const card = await page.getByTestId("account-card").boundingBox();
-  for (const p of await page.locator(".fd-account-text p").all()) {
+  for (const p of await page.locator(".fd-account-text > *").all()) {
     const box = await p.boundingBox();
     if (!box) continue; // the email line is hidden on a phone
     expect(box.x + box.width, await p.innerText()).toBeLessThanOrEqual(card.x + card.width);
   }
   const main = await page.locator(".fd-main").boundingBox();
   if (page.viewportSize().width >= 1024) expect(card.x + card.width).toBeLessThanOrEqual(main.x + 1); // on a wide screen the island never reaches into the content column
-  await expect(page.getByTestId("sign-out")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("account-menu-button")).toBeInViewport({ ratio: 1 });
 });
 
 test("text typed while the side list is still loading is not wiped when the list arrives", async ({ page }) => {
@@ -531,7 +533,7 @@ test("desktop: with a short list, a heading above and a footer below, the accoun
   expect(await page.evaluate(() => window.scrollY)).toBe(214);
   const card = await page.getByTestId("account-card").boundingBox();
   expect(card.y, "the card must not slide under the header").toBeGreaterThanOrEqual(104);
-  await expect(page.getByTestId("sign-out")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("account-menu-button")).toBeInViewport({ ratio: 1 });
 });
 
 test("only one New topic button is visible on the list, on a wide screen and on a phone", async ({ page }) => {
@@ -578,11 +580,13 @@ test("sign out: an already ended session counts as signed out; a failure shows o
   await mockApi(page, { topics: [row(1)] });
   await open(page);
   await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 500, json: {} }));
+  await openAccountMenu(page);
   for (let i = 0; i < 3; i++) await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("signout-error")).toHaveCount(1);
   await expect(page.getByTestId("sign-out")).toBeEnabled();
   await page.unroute("**/api/auth/logout");
   await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 401, json: {} }));
+  await openAccountMenu(page);
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("guest-title")).toHaveText("You have signed out");
 });

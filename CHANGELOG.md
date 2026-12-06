@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - dashboard parity (2026-12-07)
+- Dark theme follows the system by default and can be chosen in the menu (Light, Dark, System), as in the Chatwoot dashboard; `theme` and `iconUrl` options.
+- The person's block is a button with a menu above it (Appearance, Back to site, Sign out), the pattern of Chatwoot's SidebarProfileMenu; keyboard and screen reader support.
+- A basic tab icon for every page that has none (svg, png, touch icon).
+- A long brand name wraps instead of being cut with an ellipsis; tests for long names on the sidebar and the sign-in card.
+- 30 new browser tests (theme, menu, icon) and 12 for long brand names.
+
 ## Unreleased - public presentation
 Brand assets (logo in light and dark, icon, favicon, social preview), README with real screenshots and an animation of the main scenario, documentation set (installation, configuration, Chatwoot integration, authentication, security, architecture, brand), CONTRIBUTING, CI workflow and Dependabot configuration (not yet run on GitHub), `npm run demo` (screens with demo data), `npm run media` (regenerates screenshots).
 Code: sign-in is provider-neutral (OpenID Connect with discovery; Logto extras optional); built-in emailed-link sign-in; floating account card; the page no longer rebuilds while the visitor types; no site-specific names in the code (Chatwoot address and account are required settings, cookie names are `__Host-foyerdesk-*`).

@@ -28,7 +28,15 @@ mountFoyerdesk(document.getElementById("support"), { brand: "Acme support", acce
 ```
 
 ## CSS variables (advanced)
-The colours are CSS variables on `.fd` (and `.dark .fd` for the dark theme). They hold Chatwoot's own values (see `UI_SOURCE_MAP.md`). Overriding them is allowed but then **you** are responsible for contrast. Stable: `--fd-radius`. Not promised stable: all colour variables; prefer `accent`. The dark theme turns on when your page puts the class `dark` on `<html>`, or `data-theme="dark"` on the Foyerdesk element.
+The colours are CSS variables on `.fd` (and `.dark .fd` for the dark theme). They hold Chatwoot's own values (see `UI_SOURCE_MAP.md`). Overriding them is allowed but then **you** are responsible for contrast. Stable: `--fd-radius`. Not promised stable: all colour variables; prefer `accent`. ## Light, dark and the system
+
+Like the Chatwoot dashboard, the portal follows the operating system by default (`theme: "auto"`) and changes while it is open. The person can choose **Light**, **Dark** or **System** in the menu above their name (bottom left); the choice is kept in the browser (`localStorage`, key `fd-color-scheme`). The portal sets the class `dark` on `<body>` and `color-scheme` on `<html>`, the same as the dashboard.
+
+`theme` sets only the starting scheme: `"auto"` (default), `"light"`, `"dark"`. Use `theme: "host"` when your page manages the `dark` class itself: the portal then leaves the class alone and the menu has no Appearance choice. Removing the portal (`destroy()`) restores the page.
+
+## Tab icon
+
+A page that already has its own icon keeps it. Otherwise the portal adds the FoyerDesk mark that ships next to the UI (`favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`; same origin, so a strict Content-Security-Policy allows it). Give your own with `iconUrl` (https or a path on your site). A data: address is not used because the Worker's policy would block it. For browsers that ask for `/favicon.ico` by name, put that file in your site root (the Artanovskaya build does this).
 
 ## Not available yet (planned, see ROADMAP.md)
 A live preview page for owners (Chatwoot has one in the inbox settings), and a font option.
