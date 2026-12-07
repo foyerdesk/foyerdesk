@@ -12,6 +12,10 @@ FoyerDesk is one code base used by several sites (Artanovskaya, Lavatti). Each s
 6. **A Chatwoot update** is a release event of its own: follow `docs/COMPATIBILITY.md` before the sites rely on it.
 7. Production deploys, DNS changes and moves of data need the owner's written approval ("Утверждаю CHG-xxx") for that change.
 
+## After the push
+
+Look at GitHub, not only at the local tests: `gh run list --repo foyerdesk/foyerdesk --workflow CI --branch main --limit 3` must show success. A red build is fixed before the next piece of work (on 2026-12-07 CI was red for two days on a race in two tests and nobody looked). Dependabot pull requests are merged one at a time, each after a green build on top of the current `main`.
+
 ## Sites
 
 | Site | Deploy | Follows | Notes |
