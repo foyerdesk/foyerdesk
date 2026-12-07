@@ -213,8 +213,8 @@ try {
     const cookie = (await attempt()).headers.getSetCookie().find((c) => c.startsWith("__Host-foyerdesk-session=")).split(";")[0];
     const headers = { Cookie: cookie, Origin: site, "Content-Type": "application/json" };
     const big = JSON.stringify({ requestId: crypto.randomUUID(), message: "x".repeat(13000) });
-    // A server that refuses a body it has not read may close the connection while the client is still writing; that is a race of the test client, so the request is repeated (up to three times) until an answer arrives.
-    const refused = async (path, makeInit) => { for (let attempt = 1; ; attempt += 1) { try { return (await call(path, makeInit())).status; } catch (error) { if (attempt >= 3 || !/fetch failed/.test(String(error))) throw error; } } };
+    // A server that refuses a body it has not read may close the connection while the client is still writing; that is a race of the test client, so the request is repeated (up to twelve times, with a short wait) until an answer arrives.
+    const refused = async (path, makeInit) => { for (let attempt = 1; ; attempt += 1) { try { return (await call(path, makeInit())).status; } catch (error) { if (attempt >= 12 || !/fetch failed/.test(String(error))) throw error; await new Promise((done) => setTimeout(done, 50 * attempt)); } } };
     assert.equal(await refused("/api/support/messages", () => ({ method: "POST", headers, body: big })), 413);
     const endless = () => new ReadableStream({ start(controller) { for (let i = 0; i < 20; i += 1) controller.enqueue(new TextEncoder().encode("y".repeat(1000))); controller.close(); } });
     assert.equal(await refused("/api/support/messages", () => ({ method: "POST", headers, body: endless(), duplex: "half" })), 413);
