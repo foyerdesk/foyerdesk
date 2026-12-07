@@ -12,7 +12,7 @@
     "test:live": "npm run build:test && node test/live-topics.mjs .build/worker.js"
   },
   "dependencies": {
-    "jose": "6.2.18"
+    "jose": "6.2.19"
   },
   "devDependencies": {
     "miniflare": "5.20261127.0-beta",
