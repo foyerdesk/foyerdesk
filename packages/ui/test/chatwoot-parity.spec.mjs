@@ -12,13 +12,15 @@ const tokens = JSON.parse(readFileSync(new URL("./chatwoot-tokens.json", import.
 const traced = {
   "--fd-text": "slate-12", "--fd-surface": "surface-1", "--fd-muted": "slate-11", "--fd-bg": "background-color", "--fd-white": "solid-1",
   "--fd-line": "slate-3", "--fd-hover": "slate-3", "--fd-border": "border-strong", "--fd-strong": "border-strong",
-  "--fd-blue": "blue-9", "--fd-blue-dark": "blue-11", "--fd-tab": "slate-11", "--fd-tab-active": "blue-11",
+  "--fd-button": "button-color", "--fd-blue": "blue-9", "--fd-blue-dark": "blue-11", "--fd-tab": "slate-11", "--fd-tab-active": "blue-11",
   "--fd-agent-bg": ["background-color", "solid-3"], "--fd-agent-border": ["slate-5", "slate-11"], "--fd-alpha-1": "alpha-1",
 };
 // Deliberate deviations: the value differs from Chatwoot or there is no Chatwoot counterpart.
 const deviations = {
   "--fd-btn": "own bubble, primary button and avatar: Chatwoot's brand blue with white text measures 3.9:1, WCAG AA needs 4.5:1",
   "--fd-btn-hover": "hover state of --fd-btn",
+  "--fd-button-hover": "hover of the status action: Chatwoot lays alpha-2 over the button, the portal uses a flat fill with the same effect",
+  "--fd-button-line": "outline of the status action: Chatwoot draws it almost invisible (border-container) and relies on its shadow; here it is a visible grey so the action reads as a button",
   "--fd-btn-text": "text on --fd-btn: white by default, chosen for contrast when the site owner sets an accent",
   "--fd-unread-bg": "unread dot: Chatwoot's teal-9 measures 2.9:1 against the selected row, a graphic needs 3:1",
   "--fd-chip-text": "the sign-in chip (\"via Google\") has no Chatwoot counterpart",

@@ -29,7 +29,7 @@ One topic is one Chatwoot conversation. The Worker lists them with Chatwoot's pa
 3. State-changing requests must carry the site's own `Origin`.
 4. Creating a topic or a reply is idempotent: the browser sends a request id, the Worker stores it on the message and recognises a retry even if the first answer was lost.
 5. The webhook is accepted only with a valid Chatwoot signature; it tells the page "this topic changed" and carries no message text.
-6. Messages are rendered as text, never as HTML. Attachments are off until server-side type and size checks exist.
+6. Messages are rendered as text, never as HTML. Attachments are opt-in (`ATTACHMENTS=1`) and checked by their bytes on the server (`docs/attachments.md`).
 
 ## Live replies and the Cloudflare Free budget
 Replies arrive by push: Chatwoot webhook, then a hibernating WebSocket to the page, plus a slow safety check. `docs/budget-model.mjs` estimates the daily request use. With 100 visits an hour for 24 hours it gives about 34% of the Free Worker quota (100,000 requests a day) and 58% of the Durable Object quota (100,000 requests a day); 1,000 visits spread over a day is about 14% and 24%. Past a daily limit the Free plan refuses further operations until 00:00 UTC, so sign-in and support stop; the Workers Paid plan removes the cliff. The visit shape (one send at 40 s, one at 130 s, one team reply) is an **assumption, not a measurement**.
@@ -39,5 +39,5 @@ What protects the quota from abuse: the session cookie is signed, so a random co
 ## Not verified yet
 - Providers other than Logto against a real login.
 - The emailed link with a real mail service (tested with a fake one).
-- Attachments (off).
+- Virus scanning of attachments, a daily cap per customer and clean-up of old files (`docs/attachments.md`).
 - More than one site in production.

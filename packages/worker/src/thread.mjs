@@ -210,12 +210,13 @@ export class TestSupportThread extends DurableObject {
   // The satisfaction survey of a closed topic. Chatwoot adds the "please rate" message by itself when the inbox has the survey on (CsatSurveyService)
   // and exposes it, with the answer, at the public address csat_survey/{conversation uuid}. The uuid stays on the server. No survey: null, and the page shows nothing.
   async ratingOf(conversation) {
-    if (conversation.status !== "resolved" || typeof conversation.uuid !== "string" || !/^[0-9a-f-]{36}$/i.test(conversation.uuid)) return null;
+    if (conversation.status !== "resolved") return null;
+    if (typeof conversation.uuid !== "string" || !/^[0-9a-f-]{36}$/i.test(conversation.uuid)) { console.log("rating: the conversation has no usable uuid"); return null; }
     try {
       const response = await fetch(`${chatwootOrigin(this.env)}/public/api/v1/csat_survey/${conversation.uuid}`, { signal: AbortSignal.timeout(5000) });
-      if (!response.ok) return null;
+      if (!response.ok) { console.log("rating: survey answer", response.status); return null; } // 404 is normal: the inbox sent no survey
       return topics.ratingState(await response.json(), Date.now());
-    } catch { return null; }
+    } catch (error) { console.log("rating: survey request failed", String(error?.message ?? error)); return null; }
   }
 
   // The customer rates their own closed topic: 1 to 5 and an optional comment. May be changed until Chatwoot locks it (14 days after the request).

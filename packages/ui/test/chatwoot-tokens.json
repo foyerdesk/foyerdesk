@@ -20,7 +20,8 @@
     "solid-1": "rgb(255, 255, 255)",
     "solid-3": "rgb(255, 255, 255)",
     "solid-blue": "rgb(218, 236, 255)",
-    "alpha-1": "rgba(215, 215, 215, 0.22)"
+    "alpha-1": "rgba(215, 215, 215, 0.22)",
+    "button-color": "rgb(255, 255, 255)"
   },
   "dark": {
     "slate-3": "rgb(33, 34, 37)",
@@ -38,7 +39,8 @@
     "solid-1": "rgb(23, 23, 26)",
     "solid-3": "rgb(44, 45, 54)",
     "solid-blue": "rgb(15, 57, 102)",
-    "alpha-1": "rgba(35, 36, 42, 0.8)"
+    "alpha-1": "rgba(35, 36, 42, 0.8)",
+    "button-color": "rgb(42, 43, 51)"
   },
   "avatar": {
     "light": [

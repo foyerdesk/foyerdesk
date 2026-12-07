@@ -74,6 +74,9 @@ Chatwoot's dashboard shows a banner when the network or the live connection drop
 
 Languages: `en` and `ru`. `lang: "auto"` picks the saved choice, then the browser's languages, then English; the account menu has Language (Browser language, English, Русский). A fixed `lang` has no choice. Tests: `test/language.spec.mjs`, key parity in `test/i18n.test.mjs`.
 
+## Status action and attachment rules (2026-12-07)
+Audit of the topic header against the dashboard's `ResolveAction.vue` / `components-next/button/Button.vue`: the action used a 40 px white ghost button that had the colour of the page in the dark theme, so it did not read as a button. It is now the dashboard's slate solid Button, size sm: 32 px high, 14 px text, fill `button-color` (white; `#2a2b33` in the dark theme), a visible outline, the shadow, and an icon (check for "Mark as resolved", rotate for "Reopen"). The accepted files (count, size, types) are said under the reply box and in the new topic form. Tests: `status-action.spec.mjs`; parity test traces `--fd-button` to Chatwoot's `button-color` and lists the hover and the outline as deviations with their reasons.
+
 ## Satisfaction rating (2026-12-07)
 Source: `survey/components/Rating.vue` and `CsatSurveyService` of Chatwoot 4.20.1. Chatwoot adds the "please rate" message by itself when the inbox has the survey on; the page does not send it.
 - Worker: `ratingOf` reads `GET /public/api/v1/csat_survey/{uuid}` for a resolved topic and adds `topic.rating = { value, feedback, locked }` to the messages answer (nothing when there is no survey). `POST /api/support/topics/{id}/rating` (`{ rating: 1..5, feedback }`, same Origin rule, owner check, write limit) answers it with `PATCH`. The uuid never leaves the Worker. Errors: `invalid_rating` and `feedback_too_long` 400, `rating_unavailable` and `rating_locked` 409.

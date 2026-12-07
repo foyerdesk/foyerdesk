@@ -451,7 +451,7 @@ export function mountFoyerdesk(root, options = {}) {
     const tray = s.limits ? createTray({ t, limits: s.limits, labelled: true }) : null;
     const form = h("form", { class: "fd-card fd-form", novalidate: true },
       h("label", { for: "fd-subject", text: t("subject") }), subject, h("p", { class: "fd-muted fd-small", text: t("subjectHint") }),
-      h("label", { for: "fd-message", text: t("message") }), message, tray?.list, tray?.error, tray ? h("div", { class: "fd-attach-row" }, tray.button, tray.input) : null, error,
+      h("label", { for: "fd-message", text: t("message") }), message, tray?.list, tray?.error, tray ? h("div", { class: "fd-attach-row" }, tray.button, tray.input) : null, tray?.rules, error,
       h("div", { class: "fd-actions" }, h("a", { class: "fd-btn fd-ghost", href: backHref(), text: t("back") }), submit));
     if (tray) { tray.bindDrop(form); tray.bindPaste(message); }
     form.addEventListener("submit", async (event) => {
@@ -514,7 +514,7 @@ export function mountFoyerdesk(root, options = {}) {
     const composeBox = h("div", { class: "fd-compose-box", "data-testid": "compose-box" }, box, tray?.button, send);
     const grow = () => { box.style.height = "auto"; box.style.height = Math.min(240, Math.max(32, box.scrollHeight)) + "px"; };
     box.addEventListener("input", grow);
-    const composer = h("form", { class: "fd-composer", novalidate: true }, tray?.list, tray?.error, composeBox, tray?.input, hint, status);
+    const composer = h("form", { class: "fd-composer", novalidate: true }, tray?.list, tray?.error, composeBox, tray?.input, hint, tray?.rules, status);
     if (tray) { tray.bindDrop(composer); tray.bindPaste(box); }
     const ratingSlot = h("section", { class: "fd-rating", "data-testid": "rating", hidden: true, "aria-label": t("ratePrompt") });
     Object.assign(view, { ratingSlot, title, badgeSlot, actionSlot, notice, list, olderSlot, scroller, jump, box, send, status, composer, hint });
@@ -577,7 +577,7 @@ export function mountFoyerdesk(root, options = {}) {
       clear(view.actionSlot);
       const acts = data.topic.actions ?? [];
       const act = acts.includes("resolve") ? "resolve" : acts.includes("reopen") ? "reopen" : null;
-      if (act) view.actionSlot.append(h("button", { type: "button", class: "fd-btn fd-ghost", "data-testid": act, text: t(act), onclick: () => changeStatus(view, act) }));
+      if (act) view.actionSlot.append(h("button", { type: "button", class: "fd-action", "data-testid": act, onclick: () => changeStatus(view, act) }, icon(act === "resolve" ? "check" : "rotate", 16), h("span", { text: t(act) })));
       renderRating(view);
     }
   }

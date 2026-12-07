@@ -13,7 +13,12 @@ export function createTray({ t, limits, labelled = false, onChange = () => {} })
   const input = h("input", { type: "file", multiple: true, accept: limits.accept, class: "fd-file-input", tabindex: "-1", "aria-hidden": "true", "data-testid": "file-input" });
   const error = h("p", { class: "fd-error fd-small", role: "alert", hidden: true, "data-testid": "file-error" });
   const list = h("ul", { class: "fd-chips", "aria-label": t("attachedFiles"), hidden: true, "data-testid": "file-chips" });
-  const button = h("button", { type: "button", class: labelled ? "fd-btn fd-ghost fd-attach-labelled" : "fd-attach", "data-testid": "attach", "aria-label": t("attach"), title: t("attach"), onclick: () => input.click() },
+  // What is accepted, said before the customer picks anything (the Worker's limits come with the session).
+  const labelOf = (ext) => ({ pdf: "PDF", png: "PNG", jpg: "JPG", gif: "GIF", webp: "WebP", doc: "DOC", docx: "DOCX", odt: "ODT", rtf: "RTF", txt: "TXT", csv: "CSV", xlsx: "XLSX" })[ext] ?? ext.toUpperCase();
+  const kinds = [...new Set([...allowed].map((ext) => (ext === "jpeg" ? "jpg" : ext)))].map(labelOf).join(", ");
+  const rulesText = t("fileRules", { files: limits.files, size: formatSize(limits.fileBytes).replace(".0", ""), types: kinds });
+  const rules = h("p", { class: "fd-muted fd-small fd-file-rules", "data-testid": "file-rules", text: rulesText });
+  const button = h("button", { type: "button", class: labelled ? "fd-btn fd-ghost fd-attach-labelled" : "fd-attach", "data-testid": "attach", "aria-label": t("attach"), title: t("attach") + ". " + rulesText, onclick: () => input.click() },
     icon("paperclip", 20), labelled ? h("span", { text: t("attach") }) : null);
   const signature = () => picked.map((f) => [f.name, f.size, f.lastModified].join(":")).join("|");
   function render() {
@@ -39,7 +44,7 @@ export function createTray({ t, limits, labelled = false, onChange = () => {} })
   }
   input.addEventListener("change", () => { add([...input.files]); input.value = ""; });
   return {
-    button, input, list, error, add, signature, show,
+    button, input, list, error, rules, add, signature, show,
     get files() { return [...picked]; },
     clear() { picked.length = 0; show(null); render(); },
     // Pictures pasted from the clipboard (a screenshot) join the tray; pasted text is left to the browser.

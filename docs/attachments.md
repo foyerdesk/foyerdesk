@@ -51,6 +51,22 @@ Chatwoot's file address names Chatwoot's public address (`FRONTEND_URL`), which 
 
 `packages/worker/test/attachments.test.mjs` (rules, names, limits, budget, source address), `acceptance.mjs` (the Worker against a simulated Chatwoot: upload, idempotency, refusals, other customers, operator files, redirects and hosts, budget, files off), `packages/ui/test/attachments.spec.mjs` (the page), and `probes/probe_attachments.mjs` (the facts above against a real Chatwoot; it creates a throwaway contact and conversation and deletes both).
 
+## What the customer is told
+
+Before anything is chosen the page says what is accepted, under the reply box and in the new topic form: "Up to 5 files, 10 MB each: PDF, PNG, JPG, GIF, WebP, DOC, DOCX, ODT, RTF, TXT, CSV, XLSX." The paperclip carries the same text as its tooltip. The numbers and the types come from the session answer, so a site with other limits shows its own. A file that is refused is explained by name of the reason (wrong type, too big, too many, too much together, empty, does not look like its type, hourly limit).
+
+## Risks, volume and clean-up (checked 2026-12-07)
+
+| Question | Answer |
+|---|---|
+| Does a virus get through? | A file is never opened, run or rendered by the portal. It is stored by Chatwoot and the customer's own files are served back to the same customer only, as a download of a neutral type (a picture only after its bytes are checked). Executables, scripts, SVG/HTML and macro Office files are refused by the byte check. **There is no antivirus scan.** An operator who opens a customer's PDF or Office file in the Chatwoot dashboard opens it on their own computer: that is where a scan matters. |
+| Where do files live? | In Chatwoot's Active Storage. On the Artanovskaya Chatwoot this is a local folder on the NAS (`/share/Docker/Chatwoot/storage`, 2.8 MB used on 2026-12-07; the volume has about 12 TB free). Chatwoot's own ceiling per file is 40 MB (`MAXIMUM_FILE_UPLOAD_SIZE`); the portal's is 10 MB. |
+| What limits a flood? | Sign-in is required (no anonymous upload). Per customer: 5 files, 10 MB each, 20 MB per message, 30 writes a minute, 100 MB an hour (kept in the memory of that customer's object, so a restart of it forgets the last hour). That is at most about 2.4 GB a day from one account if it keeps going. There is **no daily or total cap**, and many accounts add up. |
+| What at 1,000,000 messages with files? | About 1 TB at 1 MB each: the portal itself keeps nothing (it is a pass-through, no database of files), so Cloudflare is not a cost or limit here. The cost is NAS disk and the Chatwoot database rows (one row per file). Not an immediate risk with 12 TB free, but nothing cleans up by itself. |
+| Does Chatwoot delete old files? | No. A file goes only when its conversation or contact is deleted (the delete jobs purge the attachments). Chatwoot has no retention setting for files. |
+
+Recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) a retention rule, for example delete resolved conversations older than 12 months with a small script on the Application API (`DELETE /conversations/{id}`), run by hand or by a schedule; (3) a daily cap per customer (`ATTACHMENT_DAILY_MB`, small change in the Worker); (4) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
+
 ## Not done
 
 An independent security review; virus scanning (a file is never executed or rendered by the portal, but it is not scanned); previews of PDF and Office files; HEIC pictures.
