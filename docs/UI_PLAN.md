@@ -67,3 +67,9 @@ Countermeasures: `layout.spec.mjs` checks geometry (200 / 340 / rest, account bl
 ## Gaps against the Chatwoot dashboard, status 2026-12-07
 Done: application frame, colours, accent, avatar colours, composer, tabs, topic header, dark theme that follows the system with a choice in the menu, profile menu, tab icon, long brand names.
 Open (checked against `foyerdesk-references/chatwoot-v4.20.1`, none started): keyboard shortcuts dialog (`SidebarProfileMenu` item), collapsible sidebar (`isCollapsed`), unread count in the tab title is done but not in the favicon, right-to-left languages, more interface languages than English, attachments, CSAT.
+
+## Connection notice and languages (2026-12-07)
+
+Chatwoot's dashboard shows a banner when the network or the live connection drops (`components/NetworkNotification.vue`: Offline with a Refresh button, Reconnecting…, Reconnected for 2 s, and `BaseActionCableConnector` retries without limit). The portal does the same: a notice at the top ("Offline" from the browser's `offline` event, "Reconnecting…" when the live connection (WebSocket) closes, "Reconnected" for 2 s), and the live connection is retried for as long as the person is signed in (wait grows to a minute; `online` retries at once). While it is down the portal checks for news every 20 s, as before. Tests: `test/network.spec.mjs`.
+
+Languages: `en` and `ru`. `lang: "auto"` picks the saved choice, then the browser's languages, then English; the account menu has Language (Browser language, English, Русский). A fixed `lang` has no choice. Tests: `test/language.spec.mjs`, key parity in `test/i18n.test.mjs`.

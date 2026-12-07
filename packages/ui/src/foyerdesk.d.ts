@@ -1,4 +1,5 @@
 export interface FoyerdeskOptions {
+  /** Interface language: a code ("en", "ru") or "auto" to follow the person's saved choice, then the browser languages, then English. With "auto" the account menu offers a language choice. Default "en". */
   lang?: string;
   apiBase?: string;
   authBase?: string;

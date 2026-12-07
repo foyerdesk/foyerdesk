@@ -6,7 +6,7 @@ Foyerdesk has three audiences and each has its own surface:
 |---|---|---|
 | **Site owner** (installs and brands the portal) | the page that mounts Foyerdesk, the Worker settings, this documentation | name, accent colour, language, heading level, the CSS variables below |
 | **Operator** (answers customers) | the Chatwoot Dashboard, never Foyerdesk | everything about conversations; not the portal's look |
-| **Customer** | the portal screens | nothing: no theme, colour or language switches; they see the owner's choices |
+| **Customer** | the portal screens | Appearance (Light, Dark, System) and, when the owner sets `lang: "auto"`, Language; colours and logo are the owner's |
 
 Chatwoot works the same way: the owner sets the "widget colour" and texts in the inbox settings, and customers see the result.
 
@@ -17,7 +17,7 @@ Chatwoot works the same way: the owner sets the "widget colour" and texts in the
 | `accent` | Your brand colour as `#rrggbb`. Anything else is ignored. See below |
 | `logoUrl` | Logo in the top left: an https address or a path on your site (`/logo.png`). Anything else is ignored and the FoyerDesk mark stays. **Open today: see [EDITIONS.md](EDITIONS.md); it is planned to become a paid-edition option** |
 | `logoHref` | Where the logo links to (https or a path); defaults to `homeUrl`. Without `logoUrl` the FoyerDesk mark links to the project |
-| `lang` | Dictionary to use (`en` today); see `docs/configuration.md` |
+| `lang` | Interface language: a code (`en`, `ru`) fixes it; `"auto"` follows the person's saved choice, then the browser's languages, then English, and adds a Language choice to the account menu (the choice is kept in `localStorage` key `fd-lang`). Default `en`. See `docs/configuration.md` |
 | `headingLevel` | `2` when your page already has its own `h1` |
 
 ## The accent colour

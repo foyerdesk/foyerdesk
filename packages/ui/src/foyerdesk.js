@@ -2,7 +2,7 @@
 // options: { lang, apiBase, authBase, loginUrl, brand, headingLevel }  (headingLevel: 1 by default; use 2 when the host page has its own h1)
 import { h, clear } from "./dom.js";
 import { createApi, newRequestId } from "./api.js";
-import { translator } from "./i18n/index.js";
+import { translator, pickLanguage, languages, languageNames } from "./i18n/index.js";
 import { accentVars } from "./accent.js";
 import { createTheme } from "./theme.js";
 import { icon } from "./icons.js";
@@ -55,7 +55,11 @@ function ensureIcons(iconUrl) {
 const initials = (name) => (String(name ?? "").trim().split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase() || "?");
 
 export function mountFoyerdesk(root, options = {}) {
-  const t = translator(options.lang);
+  // options.lang: a code ("en", "ru") fixes the language; "auto" follows the person's saved choice, then the browser's languages, then English.
+  const LANG_KEY = "fd-lang";
+  const savedLang = () => { try { return localStorage.getItem(LANG_KEY); } catch { return null; } };
+  const lang = pickLanguage(options.lang ?? "en", savedLang(), navigator.languages?.length ? navigator.languages : [navigator.language]);
+  const t = translator(lang);
   const api = createApi(options.apiBase, options.authBase);
   const brand = options.brand ?? t("title");
   const loginUrl = options.loginUrl ?? "/api/auth/login?returnTo=" + encodeURIComponent(location.pathname);
@@ -77,7 +81,7 @@ export function mountFoyerdesk(root, options = {}) {
     ws: null, wsOpen: false, attempts: 0, timers: { safety: null, retry: null, heartbeat: null, gap: null }, lastRun: 0,
     newDraft: null, replyDraft: null, view: null,
   };
-  const wrap = h("div", { class: "fd" });
+  const wrap = h("div", { class: "fd", lang });
   const theme = createTheme(options.theme); // light, dark or the system, like the Chatwoot dashboard; options.theme "host" leaves it to the site
   const tabIcons = ensureIcons(options.iconUrl);
   // The site owner's accent colour (options.accent, "#rrggbb"); anything else is ignored. The derived values keep text readable in both themes.
@@ -98,7 +102,7 @@ export function mountFoyerdesk(root, options = {}) {
   // ---------- helpers ----------
   const listHash = (tab, page) => (tab === "open" ? "#/open" : tab === "resolved" ? "#/resolved" : "#/") + (page > 1 ? "?page=" + page : "");
   const backHref = () => (s.lastList ? listHash(s.lastList.tab, s.lastList.page) : "#/"); // Back returns to the list the person came from, with its tab and page
-  const locale = options.lang || "en"; // dates follow the interface language, not the browser's
+  const locale = options.lang === "auto" ? lang : (options.lang || "en"); // dates follow the interface language, not the browser's
   const knownStatuses = new Set(["open", "pending", "resolved"]);
   const statusName = (label) => (knownStatuses.has(String(label).toLowerCase()) ? String(label).toLowerCase() : "open");
   const statusKey = (label) => "status_" + statusName(label);
@@ -291,6 +295,7 @@ export function mountFoyerdesk(root, options = {}) {
     else if (e.key === "End") go(items.length - 1);
     else if (e.key === "Tab") setMenu(false);
   }
+  function chooseLang(key) { try { if (key === "auto") localStorage.removeItem(LANG_KEY); else localStorage.setItem(LANG_KEY, key); } catch { /* storage blocked: the choice lasts until reload */ } location.reload(); }
   function chooseTheme(key) { theme.set(key); setMenu(false); renderAccount(); acctBtn?.focus(); }
 
   function renderAccount() {
@@ -311,6 +316,12 @@ export function mountFoyerdesk(root, options = {}) {
       theme.host ? null : h("div", { class: "fd-menu-group", role: "group", "aria-label": t("appearance") },
         h("p", { class: "fd-menu-label", "aria-hidden": "true", text: t("appearance") }),
         themes.map(([key, ic, label]) => item({ role: "menuitemradio", "aria-checked": String(theme.scheme === key), "data-testid": "theme-" + key, onclick: () => chooseTheme(key) }, ic, t(label), theme.scheme === key ? icon("check") : null))),
+      options.lang === "auto" ? h("div", { class: "fd-menu-group", role: "group", "aria-label": t("language") },
+        h("p", { class: "fd-menu-label", "aria-hidden": "true", text: t("language") }),
+        [["auto", t("langAuto")], ...Object.keys(languages).map((code) => [code, languageNames[code] ?? code])].map(([key, label]) => {
+          const chosen = (savedLang() && languages[savedLang()] ? savedLang() : "auto") === key;
+          return item({ role: "menuitemradio", "aria-checked": String(chosen), "data-testid": "lang-" + key, onclick: () => chooseLang(key) }, "globe", label, chosen ? icon("check") : null);
+        })) : null,
       h("hr", { class: "fd-menu-sep", role: "separator" }),
       options.homeUrl ? item({ role: "menuitem", href: options.homeUrl, "data-testid": "home-link" }, "back", t("backToSite")) : null,
       item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")));
@@ -662,6 +673,26 @@ export function mountFoyerdesk(root, options = {}) {
     view.notice.hidden = false; view.notice.textContent = errorText(res);
   }
 
+  // ---------- connection notice, like the dashboard's NetworkNotification: Offline, Reconnecting…, Reconnected (shown for 2 s) ----------
+  const net = h("div", { class: "fd-net", role: "status", "aria-live": "polite", hidden: true, "data-testid": "net-banner" });
+  root.append(net);
+  let netState = null, netTimer = null;
+  function showNet(state) {
+    clearTimeout(netTimer); netState = state;
+    if (!state) { net.hidden = true; return; }
+    clear(net); net.className = "fd-net fd-net-" + state; net.hidden = false;
+    net.append(h("span", { class: "fd-net-text", text: t(state === "offline" ? "netOffline" : state === "reconnecting" ? "netReconnecting" : "netReconnected") }));
+    if (state === "offline") net.append(h("button", { type: "button", class: "fd-net-btn", "data-testid": "net-refresh", onclick: () => location.reload(), text: t("netRefresh") }));
+    if (state === "reconnected") netTimer = setTimeout(() => showNet(null), 2000);
+  }
+  const liveDown = () => s.signedIn && !s.wsOpen && s.wasLive;
+  const settleNet = () => { if (!navigator.onLine) showNet("offline"); else if (liveDown()) showNet("reconnecting"); else if (netState === "offline" || netState === "reconnecting") { showNet("reconnected"); } };
+  const onOffline = () => showNet("offline");
+  const onOnline = () => { s.attempts = 0; if (s.signedIn && !s.ws) { clearTimeout(s.timers.retry); connect(); } refresh(null); settleNet(); };
+  window.addEventListener("offline", onOffline); listeners.push([window, "offline", onOffline]);
+  window.addEventListener("online", onOnline); listeners.push([window, "online", onOnline]);
+  if (!navigator.onLine) showNet("offline");
+
   // ---------- live ----------
   function refresh(changedId) {
     if (!s.signedIn) return;
@@ -682,7 +713,7 @@ export function mountFoyerdesk(root, options = {}) {
     try { ws = new WebSocket(api.streamUrl()); } catch { return; }
     s.ws = ws;
     ws.onopen = () => {
-      s.attempts = 0; s.wsOpen = true;
+      s.attempts = 0; s.wsOpen = true; s.wasLive = true; settleNet();
       s.timers.heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send("ping"); }, HEARTBEAT_MS);
       scheduleSafety();
     };
@@ -692,8 +723,9 @@ export function mountFoyerdesk(root, options = {}) {
     };
     ws.onclose = () => {
       if (s.ws !== ws) return;
-      s.ws = null; s.wsOpen = false; clearInterval(s.timers.heartbeat); scheduleSafety();
-      if (s.signedIn && s.attempts < 6) { s.timers.retry = setTimeout(connect, Math.min(2000 * 2 ** s.attempts++, 60_000) * (0.75 + Math.random() * 0.5)); }
+      s.ws = null; s.wsOpen = false; clearInterval(s.timers.heartbeat); scheduleSafety(); settleNet();
+      // Like the dashboard, keep trying while the person is signed in; the wait grows to a minute and the offline/online events retry at once.
+      if (s.signedIn) { s.timers.retry = setTimeout(connect, Math.min(2000 * 2 ** Math.min(s.attempts++, 6), 60_000) * (0.75 + Math.random() * 0.5)); }
     };
   }
   function stopLive() {
@@ -716,5 +748,5 @@ export function mountFoyerdesk(root, options = {}) {
   document.addEventListener("pointerdown", onOutside); listeners.push([document, "pointerdown", onOutside]);
 
   boot();
-  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); document.title = baseTitle; for (const el of inerted) el.inert = false; theme.destroy(); for (const link of tabIcons) link.remove(); wrap.remove(); } };
+  return { destroy() { s.epoch += 1; stopLive(); for (const [target, name, fn] of listeners) target.removeEventListener(name, fn); net.remove(); clearTimeout(netTimer); document.title = baseTitle; for (const el of inerted) el.inert = false; theme.destroy(); for (const link of tabIcons) link.remove(); wrap.remove(); } };
 }
