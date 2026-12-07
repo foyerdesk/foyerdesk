@@ -74,7 +74,7 @@ export function mountFoyerdesk(root, options = {}) {
     const href = logo ? (safeLogo(options.logoHref) ?? options.homeUrl ?? null) : PROJECT_URL;
     const markEl = href ? h("a", { class: "fd-brand-link", href, rel: "noopener", "data-testid": "brand-link", "aria-label": logo ? brand : "FoyerDesk (project page)" }, mark) : mark;
     // The name with the version under it, as the Chatwoot super admin panel shows its name and version at the top left.
-    return h("div", { class: "fd-brandrow " + cls }, markEl, h("div", { class: "fd-brandtext" }, h(brandTag, { class: "fd-brand", text: brand }), h("p", { class: "fd-version", "data-testid": "version", text: "FoyerDesk " + VERSION })));
+    return h("div", { class: "fd-brandrow " + cls }, markEl, h("div", { class: "fd-brandtext" }, h(brandTag, { class: "fd-brand", text: brand }), h("p", { class: "fd-version" }, h("a", { class: "fd-version-link", href: PROJECT_URL, target: "_blank", rel: "noopener", "data-testid": "version", title: t("projectPage"), text: "FoyerDesk " + VERSION }))));
   };
 
   const s = {

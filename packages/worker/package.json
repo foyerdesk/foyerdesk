@@ -1,6 +1,6 @@
 {
   "name": "@foyerdesk/worker",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Foyerdesk server: sign-in, topics, signed Chatwoot webhook, live socket.",
   "license": "Apache-2.0",

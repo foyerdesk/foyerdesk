@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1 - 2026-12-07
+The version under the name (top left and sign-in card) is a link to the FoyerDesk project on GitHub, opening in a new tab.
+
 ## 0.2.0 - 2026-12-07
 Satisfaction rating (stars and a comment), a status action that looks like a button, attachments (opt-in) with a daily and hourly budget and the accepted files said before choosing, English and Russian with automatic choice, connection notice (Offline, Reconnecting, Reconnected), scheduled clean-up of old resolved conversations (`RETENTION_MONTHS`), Chatwoot 4.20.3 verified with compatibility tracking (`docs/COMPATIBILITY.md`). The screens show their version (`FoyerDesk 0.2.0`) on the sign-in card and in the account menu.
 

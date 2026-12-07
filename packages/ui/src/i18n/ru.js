@@ -125,6 +125,7 @@ export default {
   err_invalid_rating: "Выберите от 1 до 5 звёзд.",
   err_feedback_too_long: "Комментарий слишком длинный.",
   fileRules: "До {files} файлов, не больше {size} каждый: {types}.",
+  projectPage: "FoyerDesk на GitHub",
   tryAgain: "Попробовать снова",
   loading: "Загрузка…",
   sending: "Отправляем…",

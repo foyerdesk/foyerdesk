@@ -126,6 +126,7 @@ export default {
   err_invalid_rating: "Please choose from 1 to 5 stars.",
   err_feedback_too_long: "The comment is too long.",
   fileRules: "Up to {files} files, {size} each: {types}.",
+  projectPage: "FoyerDesk on GitHub",
   tryAgain: "Try again",
   loading: "Loading…",
   sending: "Sending…",

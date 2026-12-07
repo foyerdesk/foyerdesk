@@ -240,3 +240,5 @@
 .fd-brandtext { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; }
 .fd-version { margin:0; font-size:11px; line-height:14px; color:var(--fd-muted); user-select:text; }
 .fd-brandrow-card .fd-brandtext { align-items:center; }
+.fd .fd-version-link { color:var(--fd-muted); text-decoration:none; } .fd .fd-version-link:hover, .fd .fd-version-link:focus-visible { color:var(--fd-text); text-decoration:underline; }
+.dark .fd .fd-version-link { color:var(--fd-muted); }

@@ -16,12 +16,15 @@ test("signed out: the version is on the sign-in card", async ({ page }) => {
   await mockApi(page, { signedIn: false });
   await page.goto("/");
   await expect(page.getByTestId("version")).toHaveText("FoyerDesk " + VERSION);
+  await expect(page.getByTestId("version")).toHaveAttribute("href", "https://github.com/foyerdesk/foyerdesk");
 });
 test("signed in: the version is under the name at the top left of the sidebar", async ({ page }) => {
   await mockApi(page, { topics: [row(1)] });
   await page.goto("/#/");
   const version = page.locator(".fd-side-top").getByTestId("version");
   await expect(version).toHaveText("FoyerDesk " + VERSION);
+  await expect(version).toHaveAttribute("href", "https://github.com/foyerdesk/foyerdesk");
+  await expect(version).toHaveAttribute("rel", "noopener");
   const [name, small] = await Promise.all([page.locator(".fd-side-top .fd-brand").boundingBox(), version.boundingBox()]);
   expect(small.y).toBeGreaterThanOrEqual(name.y + name.height - 2); // under the name
   expect(Math.abs(small.x - name.x)).toBeLessThan(3);                 // aligned with it
