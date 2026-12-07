@@ -27,7 +27,7 @@ Public repository whose history starts from a single commit (later work is ordin
 ## Verification debts
 - OpenID Connect has run end to end against Logto only. Keycloak, Auth0, Entra and Clerk are unverified.
 - The emailed link was tested with a fake mail service only.
-- Chatwoot 4.20.1 and 4.20.3 are the verified versions (`docs/COMPATIBILITY.md`).
+- Chatwoot 4.20.1 and 4.20.3 are the verified versions (`docs/COMPATIBILITY.md`). Not yet: a virus scan of attachments (`docs/attachments.md`).
 - One site is in production; a second site has not been set up from the docs yet.
 - No external security review.
 
@@ -59,9 +59,10 @@ Goal: a customer company can adopt Foyerdesk the way it adopts Chatwoot: read th
 | Accessibility | Statement and automated checks | 12 axe checks in CI. TO DO: accessibility statement, keyboard and screen-reader pass by a person |
 | Quality gates | CI green, coverage of the main flows, load budget, real-service tests | Unit, acceptance (Miniflare), UI (Playwright), live tests against a real Worker. Budget model for 100 customers an hour (`docs/budget-model.mjs`). TO DO: visual snapshots, a documented release checklist |
 | Operations | Health checks, uptime monitoring, runbook | Lavatti runs its own checks (`infrastructure/monitoring`). UptimeRobot is configured in the agent's MCP list but its tools are not loaded in this session (OAuth, restart needed); planned monitors: `lavatti.com/support` 200, `lavatti.com/api/support/session` 401, `support.lavatti.com` 200, `auth.lavatti.com/oidc/.well-known/openid-configuration` 200. TO DO: generic `docs/operations.md` |
+| Storage watch | Size of the Chatwoot folder, an alarm before it is full | Budget 20 GB for `/share/Docker/Chatwoot`, warning at 80 percent; `scripts/chatwoot-folder-size.sh` pings an UptimeRobot heartbeat only while under it (`docs/attachments.md`, section "Watching the size of the Chatwoot folder"). TO DO: create the heartbeat monitor, the daily cron line on the NAS, read the real size of the database folder, review the budget at 5 GB |
 | Support policy | Where to ask, response expectations, supported versions | `SUPPORT.md` written 2026-11-25; TO DO: supported-versions table in `SECURITY.md` |
 | Community files | Code of conduct, issue and PR templates, contributing guide | CONTRIBUTING, PR template, bug template. `CODE_OF_CONDUCT.md` (short) written; TO DO: feature-request template, Contributor Covenant text |
-| Multi-site use | Documents per project: one site, one Chatwoot account | `SETUP_NEW_SITE.md`. TO DO: checklist per project, second site set up from the docs as proof |
+| Multi-site use | Documents per project: one site, one Chatwoot account. One Chatwoot server may serve several projects under several host names (Artanovskaya and Lavatti share one) | `SETUP_NEW_SITE.md`. TO DO: checklist per project, second site set up from the docs as proof |
 | Demo | A public demo or a one-command local demo | `npm run demo` exists. TO DO: hosted demo |
 
 ## Audit of another agent's comparison with DelvyG (2026-11-25), checked against the code

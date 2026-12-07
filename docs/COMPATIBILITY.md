@@ -2,6 +2,8 @@
 
 FoyerDesk reads and writes Chatwoot through its Application API and one webhook. Chatwoot changes under it, so every release a site runs must be known to be checked. This file says which are checked, how a new one is checked, and how the running site tells.
 
+One Chatwoot server may serve several projects (Artanovskaya and Lavatti share one). A release verified for one project is verified for the server: run the live test against the server once and record it here. Each project still needs its own Worker deployed with the same code.
+
 ## Verified releases
 
 The list is `docs/chatwoot-compat.json` (the Worker holds the same list in `packages/worker/src/compat.mjs`; a unit test keeps them equal).

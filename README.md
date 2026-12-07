@@ -63,6 +63,11 @@ npm test                        # Worker unit and acceptance tests, then screen 
 ```
 To put it on your own site follow [docs/installation.md](docs/installation.md). There is **no Docker image or Compose file**: the server side is a Worker and the screens are static files.
 
+## Chatwoot: one server for several projects, and updates
+One Chatwoot server can serve several projects, each with its own account and inbox and its own Worker; the server may answer on several host names. Chatwoot's `FRONTEND_URL` names only one of them, which is expected: the Worker always fetches files from the address it is configured with (`docs/attachments.md`).
+
+Chatwoot is updated on its own schedule, and every project on the server is affected at once. After each update run `node scripts/chatwoot-compat.mjs check --url https://your-chatwoot.example.com`. If it says the release is not verified, follow [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before relying on it: compare the files FoyerDesk depends on, run `npm run test:live -w packages/worker`, then add the release to the list. The Worker's weekly run also logs the version it sees.
+
 ## Documentation
 [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Chatwoot integration](docs/chatwoot-integration.md) · [Authentication](docs/authentication.md) · [Security](docs/security.md) · [Architecture](docs/architecture.md) · [Brand](docs/brand.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
