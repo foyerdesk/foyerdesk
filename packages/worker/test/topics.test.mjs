@@ -115,3 +115,55 @@ test("forms and rating requests are not shown to the customer, text and emailed 
   const page = t.topicPage({ payload: [conv({ id: 9, status: "resolved", messages: [{ message_type: 3, content_type: "input_csat", content: "Please rate the conversation", private: false }] })], meta: { all_count: 1 } }, mapping, 1);
   assert.equal(page.topics[0].preview, "");
 });
+
+test("preview: when the last message is a system line, the preview is the last message the customer can see (Chatwoot's last_non_activity_message)", () => {
+  const page = t.topicPage({ payload: [
+    conv({ id: 1, messages: [{ message_type: 2, content: "Assigned to Stan by Default Policy", private: false }], last_non_activity_message: { message_type: 1, content: "Thank you for your message.", private: false, content_type: "text" } }),
+    conv({ id: 2, messages: [{ message_type: 2, content: "System reopened the conversation", private: false }], last_non_activity_message: { message_type: 0, content: "PROBE one more thing", private: false, content_type: "text" } }),
+  ], meta: { all_count: 2 } }, mapping, 1);
+  const by = Object.fromEntries(page.topics.map((x) => [x.id, x]));
+  assert.equal(by[1].preview, "Thank you for your message.");
+  assert.equal(by[1].unread, true);    // a reply from the team the customer has not seen
+  assert.equal(by[2].preview, "PROBE one more thing");
+  assert.equal(by[2].unread, false);   // the customer's own message
+});
+
+test("preview: an internal note or a form is never used as the preview, not even through last_non_activity_message", () => {
+  const page = t.topicPage({ payload: [
+    conv({ id: 1, messages: [{ message_type: 2, content: "Assigned", private: false }], last_non_activity_message: { message_type: 1, content: "secret internal note", private: true, content_type: "text" } }),
+    conv({ id: 2, messages: [{ message_type: 2, content: "Assigned", private: false }], last_non_activity_message: { message_type: 3, content: "Please rate the conversation", private: false, content_type: "input_csat" } }),
+  ], meta: { all_count: 2 } }, mapping, 1);
+  assert.deepEqual(page.topics.map((x) => x.preview), ["", ""]);
+});
+
+test("rating: the public survey answer becomes stars, comment and a lock; no survey, no card", () => {
+  const day = 86400000, now = Date.parse("2026-12-20T12:00:00Z");
+  const survey = (over = {}) => ({ id: 9, created_at: "2026-12-10T08:00:00.000Z", csat_survey_response: null, ...over });
+  assert.deepEqual(t.ratingState(survey(), now), { value: null, feedback: "", locked: false });
+  assert.deepEqual(t.ratingState(survey({ csat_survey_response: { rating: 4, feedback_message: " Quick \u0000 help " } }), now), { value: 4, feedback: "Quick  help", locked: false });
+  assert.equal(t.ratingState(survey({ created_at: "2026-12-05T23:00:00Z" }), now).locked, true);   // 15 calendar days
+  assert.equal(t.ratingState(survey({ created_at: "2026-12-06T23:00:00Z" }), now).locked, false);  // 14 calendar days: Chatwoot still accepts
+  assert.equal(t.ratingState(survey({ csat_survey_response: { rating: 9 } }), now).value, null);   // out of range is not an answer
+  for (const bad of [null, undefined, "x", [], {}, { id: "9" }]) assert.equal(t.ratingState(bad, now), null);
+  assert.ok(now > day);
+});
+
+test("rating: only whole stars 1 to 5 and a bounded comment are accepted", () => {
+  assert.deepEqual(t.validateRating({ rating: 5, feedback: "  Thanks " }), { rating: 5, feedback: "Thanks" });
+  assert.deepEqual(t.validateRating({ rating: 1 }), { rating: 1, feedback: "" });
+  for (const rating of [0, 6, 3.5, "4", null, undefined, NaN]) assert.equal(t.validateRating({ rating }).error, "invalid_rating");
+  assert.equal(t.validateRating({ rating: 3, feedback: 7 }).error, "invalid_rating");
+  assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(501) }).error, "feedback_too_long");
+  assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(500) }).rating, 3);
+});
+
+test("rating: the lock follows the inbox's window (Chatwoot 4.20.3 response_window_days), counted in elapsed 24-hour days", () => {
+  const created = "2026-12-01T00:00:00Z", at = (days) => Date.parse(created) + days * 86400000;
+  const survey = { id: 1, created_at: created, csat_survey_response: { rating: 3 } };
+  assert.equal(t.ratingState(survey, at(13.99)).locked, false);
+  assert.equal(t.ratingState(survey, at(14)).locked, true);                 // 4.20.3: expired from created_at + 14 days exactly
+  assert.equal(t.ratingState(survey, at(20), 30).locked, false);            // an inbox with a 30 day window
+  assert.equal(t.ratingState(survey, at(30), 30).locked, true);
+  assert.equal(t.ratingState(survey, at(3), 2).locked, true);
+  assert.deepEqual([{ csat_config: { response_window_days: 30 } }, { csat_config: {} }, { csat_config: { response_window_days: 0 } }, { csat_config: { response_window_days: "7" } }, { csat_config: { response_window_days: 99999 } }, null, {}].map(t.windowDaysOf), [30, 14, 14, 14, 14, 14, 14]);
+});

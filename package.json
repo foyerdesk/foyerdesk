@@ -1,6 +1,6 @@
 {
   "name": "foyerdesk",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Customer support cabinet (topics, history, live replies) on top of Chatwoot. Cloudflare Worker with generic OIDC sign-in.",
   "license": "Apache-2.0",
@@ -14,5 +14,11 @@
     "test:acceptance": "npm run test:acceptance -w packages/worker",
     "test:ui": "npm run test:i18n -w packages/ui && npm test -w packages/ui",
     "setup:browser": "npm exec -w packages/ui -- playwright install chromium"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   }
 }

@@ -2,10 +2,16 @@
 // IDENTIFIER_PREFIX starts the identifier stored on each Chatwoot contact (changing it later orphans existing contacts).
 // DEFAULT_CONTACT_NAME is the name given to a contact until the sign-in provider reports a real one.
 let base = null;
+// Drops trailing slashes without a regular expression (a long run of slashes would make one slow).
+export function trimSlashes(text) {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
 let identifierPrefix = "foyerdesk-";
 let defaultName = "Customer";
 export function configureChatwoot(env) {
-  const origin = String(env.CHATWOOT_BASE_URL ?? "").replace(/\/+$/, "");
+  const origin = trimSlashes(String(env.CHATWOOT_BASE_URL ?? ""));
   const account = String(env.CHATWOOT_ACCOUNT_ID ?? "");
   if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin) || !/^[0-9]{1,9}$/.test(account)) throw new Error("invalid_chatwoot_settings");
   base = `${origin}/api/v1/accounts/${account}/contacts`;
@@ -21,14 +27,21 @@ export async function participantIdentifier(issuer, subject) {
   return identifierPrefix + hex;
 }
 
+// Chatwoot answers 15 rows a page; read on until a short page (at most 5 pages), so a match is not missed behind similar addresses.
 async function search(query, headers) {
-  const url = new URL(base + "/search");
-  url.searchParams.set("q", query);
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error("contact_search_failed_" + response.status);
-  const { payload } = await response.json();
-  if (!Array.isArray(payload)) throw new Error("invalid_contact_search_response");
-  return payload;
+  const rows = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const url = new URL(base + "/search");
+    url.searchParams.set("q", query);
+    if (page > 1) url.searchParams.set("page", String(page));
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error("contact_search_failed_" + response.status);
+    const { payload } = await response.json();
+    if (!Array.isArray(payload)) throw new Error("invalid_contact_search_response");
+    rows.push(...payload);
+    if (payload.length < 15) break;
+  }
+  return rows;
 }
 
 function confirmedContact(contact) {
@@ -61,7 +74,7 @@ export async function provisionContact(issuer, user, token) {
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         inbox_id: inboxId, identifier, email,
-        name: typeof user.name === "string" && user.name.trim() ? user.name.trim() : defaultName,
+        name: cleanText(user.name, 120) || defaultName,
       }),
     });
   } catch {
@@ -125,8 +138,7 @@ async function syncProfile(contact, user, context, headers) {
   if (JSON.stringify(custom) !== JSON.stringify(contact.custom_attributes ?? {})) update.custom_attributes = custom;
   const realName = cleanText(user.name, 120);
   if (realName && (!contact.name || contact.name === placeholderName()) && realName !== contact.name) update.name = realName;
-  const picture = cleanText(user.picture, 500);
-  if (picture && /^https:\/\//.test(picture) && !contact.thumbnail && !contact.avatar_url) update.avatar_url = picture;
+  // The provider's picture is not copied: Chatwoot would download any address the provider is willing to give.
   if (!Object.keys(update).length) return;
   try {
     await fetch(base + "/" + contact.id, {
@@ -167,13 +179,22 @@ export async function provisionApiContact(identifier, user, token, inboxId, sour
     if (await hasCollision()) return null;
     await postAndReconcile("", {
       identifier, email,
-      name: typeof user.name === "string" && user.name.trim() ? user.name.trim() : defaultName,
+      name: cleanText(user.name, 120) || defaultName,
     }, headers);
     contact = await exact();
     if (!contact && await hasCollision()) return null;
   }
   if (!contact) throw new Error("contact_provisioning_unconfirmed_write_" + lastWriteStatus.value);
-  if (contact.email?.toLowerCase() !== email.toLowerCase()) return null;
+  if (contact.email?.toLowerCase() !== email.toLowerCase()) {
+    // The same person (same provider subject) now has another verified address. Follow it, unless a different contact owns that address.
+    const taken = (await search(email, headers)).some((row) => row.id !== contact.id && row.email?.trim().toLowerCase() === email.toLowerCase());
+    if (taken) return null;
+    try {
+      await fetch(base + "/" + contact.id, { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ email }), signal: AbortSignal.timeout(5000) });
+    } catch { /* read back below */ }
+    contact = await exact();
+    if (contact?.email?.toLowerCase() !== email.toLowerCase()) throw new Error("contact_email_update_unconfirmed");
+  }
   await syncProfile(contact, user, context, headers);
 
   const findMapping = (row) => {

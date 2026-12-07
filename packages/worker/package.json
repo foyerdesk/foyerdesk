@@ -1,16 +1,21 @@
 {
   "name": "@foyerdesk/worker",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Foyerdesk server: sign-in, topics, signed Chatwoot webhook, live socket.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "build:test": "wrangler deploy --config wrangler.build.jsonc --dry-run --outdir .build",
-    "test:unit": "node --test test/topics.test.mjs test/oidc.test.mjs test/config.test.mjs",
-    "test:acceptance": "npm run build:test && node test/acceptance.mjs .build/worker.js && node test/emaillink.mjs .build/worker.js",
+    "test:unit": "node --test test/topics.test.mjs test/oidc.test.mjs test/config.test.mjs test/attachments.test.mjs test/prune.test.mjs",
+    "test:acceptance": "npm run build:test && node test/acceptance.mjs .build/worker.js && node test/emaillink.mjs .build/worker.js && node test/oidc-negative.mjs .build/worker.js",
     "test:live": "npm run build:test && node test/live-topics.mjs .build/worker.js"
   },
-  "dependencies": { "jose": "5.10.0" },
-  "devDependencies": { "miniflare": "5.20261012.0-beta", "wrangler": "4.151.0" }
+  "dependencies": {
+    "jose": "6.2.18"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261127.0-beta",
+    "wrangler": "4.169.0"
+  }
 }
