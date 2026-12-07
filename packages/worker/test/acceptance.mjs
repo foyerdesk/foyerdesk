@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 const contract = JSON.parse(await readFile(new URL("../../../docs/contract.json", import.meta.url), "utf8"));
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions, FormData as MiniFormData } from "miniflare"; // dispatchFetch only understands miniflare's own FormData
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 const scriptPath = resolve(process.argv[2] ?? "/tmp/foyerdesk-worker-acceptance/worker.js");
@@ -37,11 +37,20 @@ const topicRows = []; // emulated Chatwoot conversations for the topic tests
 let topicFault = "none";
 let topicClock = 1795500000;
 const threads = new Map();
+// Files (attachments): the simulated Chatwoot stores the bytes of what it receives and serves them the way Active Storage does (a redirect, then the file).
+const blobs = new Map();            // url path -> { bytes, type }
+let attachmentSeq = 100;
+let blobMode = "normal";            // normal | foreign_redirect | http_redirect | loop | missing
+let foreignFetches = 0;             // any request to a host that is not Chatwoot: must stay 0
+let attachmentsFlag = "1";
+let hourlyMb = "";                  // ATTACHMENT_HOURLY_MB for the Worker under test ("" = its default)
+const seenUploads = [];             // what the Worker sent as multipart: { fields, files }
 
 // Chatwoot's message paging (MessageFinder, v4.20.1): latest 20; before=<id> the 20 before it; after=<id> up to 100 after it.
 function chatwootPage(list, params) {
   const sorted = [...list].sort((x, y) => x.id - y.id);
   const before = params.get("before"), after = params.get("after");
+  if (before && after) return sorted.filter((m) => m.id >= Number(after) && m.id < Number(before)); // MessageFinder#messages_between
   if (before) return sorted.filter((m) => m.id < Number(before)).slice(-20);
   if (after) return sorted.filter((m) => m.id > Number(after)).slice(0, 100);
   return sorted.slice(-20);
@@ -67,6 +76,18 @@ async function upstream(request) {
     });
   }
 
+  if (url.origin !== "https://chat.example.invalid" && url.origin !== new URL(issuer).origin) { foreignFetches += 1; return new Response("foreign", { status: 200 }); }
+  if (url.pathname.startsWith("/rails/active_storage/")) {
+    assert.equal(request.headers.get("api_access_token"), null, "the Chatwoot token must never be sent to a file address");
+    const target = (location) => new Response(null, { status: 302, headers: { Location: location } });
+    if (blobMode === "foreign_redirect") return target("https://evil.invalid/steal");
+    if (blobMode === "http_redirect" && url.pathname.includes("/blobs/redirect/")) return target("http://chat.example.invalid" + url.pathname.replace("/blobs/redirect/", "/disk/"));
+    if (blobMode === "loop") return target("https://chat.example.invalid" + url.pathname);
+    if (blobMode === "missing") return new Response(null, { status: 404 });
+    if (url.pathname.includes("/blobs/redirect/")) return target("https://chat.example.invalid" + url.pathname.replace("/blobs/redirect/", "/disk/"));
+    const stored = blobs.get(url.pathname.replace("/disk/", "/blobs/redirect/"));
+    return stored ? new Response(stored.bytes, { status: 200, headers: { "Content-Type": stored.type } }) : new Response(null, { status: 404 });
+  }
   assert.equal(url.origin, "https://chat.example.invalid");
   if (url.pathname.startsWith("/public/api/v1/inboxes/inbox-identifier/")) {
     assert.equal(request.method, "POST");
@@ -110,9 +131,25 @@ async function upstream(request) {
     if (one && request.method === "GET" && !one[2]) return Response.json(detail(row));
     if (one && request.method === "GET" && one[2] === "messages") return Response.json({ payload: chatwootPage(row.messages, url.searchParams).map((m) => ({ conversation_id: row.id, ...m })) });
     if (one && request.method === "POST" && one[2] === "messages") {
-      const body = await request.json();
+      let body, attachments = [];
+      if ((request.headers.get("Content-Type") ?? "").startsWith("multipart/form-data")) {
+        const form = await request.formData();
+        const fields = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string"));
+        const uploaded = form.getAll("attachments[]");
+        assert.ok(uploaded.every((f) => typeof f !== "string"));
+        seenUploads.push({ fields, files: await Promise.all(uploaded.map(async (f) => ({ name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) }))) });
+        if (topicFault === "upload_rejected") return new Response(JSON.stringify({ error: "File type not supported" }), { status: 422 });
+        body = { message_type: fields.message_type, content: fields.content, private: fields.private, content_attributes: JSON.parse(fields.content_attributes) };
+        for (const f of uploaded) {
+          const id = ++attachmentSeq, path = `/rails/active_storage/blobs/redirect/sig${id}/${encodeURIComponent(f.name)}`;
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          blobs.set(path, { bytes, type: f.type });
+          attachments.push({ id, message_id: row.messages.length + 1, file_type: f.type.startsWith("image/") ? "image" : "file", extension: f.name.split(".").pop(), file_size: bytes.length, data_url: "https://chat.example.invalid" + path });
+        }
+        assert.equal(body.private, "false");
+      } else body = await request.json();
       assert.equal(body.message_type, "incoming");
-      row.messages.push({ id: row.messages.length + 1, message_type: 0, content: body.content, content_attributes: body.content_attributes, private: false });
+      row.messages.push({ id: row.messages.length + 1, message_type: 0, content: body.content === "" && attachments.length ? null : body.content, content_attributes: body.content_attributes, private: false, attachments });
       if (row.status === "resolved") { row.status = "open"; row.messages.push({ id: row.messages.length + 1, message_type: 2, content: "Conversation was reopened", private: false }); }
       touch(row);
       return topicFault === "reply_committed_then_lost" ? new Response(null, { status: 502 }) : Response.json({ id: row.messages.length });
@@ -222,6 +259,7 @@ function runtime(clockOffset = 0) {
     bindings: {
       LOGTO_ISSUER: issuer, LOGTO_CLIENT_ID: clientId, LOGTO_CLIENT_SECRET: "synthetic-secret",
       CHATWOOT_BASE_URL: "https://chat.example.invalid", CHATWOOT_ACCOUNT_ID: "1", IDENTIFIER_PREFIX: "acme-", DEFAULT_CONTACT_NAME: "Customer", RETURN_PATHS: "/talk,/support", CALLBACK_URI: site + "/api/auth/callback", CHATWOOT_APPLICATION_TOKEN: "synthetic-chatwoot-token", CHATWOOT_WEBHOOK_SECRET: "synthetic-webhook-secret",
+      ...(attachmentsFlag === "1" ? { ATTACHMENTS: "1" } : {}), ...(hourlyMb ? { ATTACHMENT_HOURLY_MB: hourlyMb } : {}),
       FOYERDESK_TEST_MODE: "1", LEGACY_MESSAGES: "1", FULL_PAGE_TEST_IDENTIFIER: identifier, FULL_PAGE_SOURCE_ID: "synthetic-source",
       ...(multiUser ? { FULL_PAGE_INBOX_ID: "4", CHATWOOT_CONTACT_SOURCE_KEY: "fixture-source-key", CHATWOOT_INBOX_IDENTIFIER: "inbox-identifier" } : {}),
     },
@@ -464,6 +502,9 @@ try {
   assert.equal((await signed(reply(firstContact, { conversation: { id: 77, inbox_id: 4, meta: { sender: { id: firstContact } } } }))).status, 204);
   await settle();
   assert.equal(one.received.at(-1), "changed:77"); // the page learns which topic changed
+  assert.equal((await signed(reply(firstContact, { content: null, attachments: [{ id: 5, file_type: "file" }], conversation: { id: 78, inbox_id: 4, meta: { sender: { id: firstContact } } } }))).status, 204);
+  await settle();
+  assert.equal(one.received.at(-1), "changed:78"); // a team message of files only (no text) wakes the page too
   assert.deepEqual(two.received, []);
   one.socket.send("ping"); await settle();
   assert.equal(one.received.at(-1), "pong");
@@ -611,13 +652,13 @@ try {
   firstThread.messages.push({ id: 9004, message_type: 1, content: "Automation note", private: false, conversation_id: firstThread.id,
     created_at: 1795443390, sender: { type: "user", name: "API User", available_name: "API User" } });
   const withAuthors = (await (await get(firstAgain)).json()).messages;
-  assert.deepEqual(withAuthors.find((row) => row.id === 9003), { id: 9003, text: "Hello from the team", direction: "support", at: 1795443380, author: "Stan" });
+  assert.deepEqual(withAuthors.find((row) => row.id === 9003), { id: 9003, text: "Hello from the team", direction: "support", at: 1795443380, author: "Stan", attachments: [] });
   assert.equal(withAuthors.find((row) => row.id === 9004).author, null);
   checks.push("Messages carry their time and the replying team member's first name; the service account is never shown as a person");
   firstThread.messages.splice(firstThread.messages.findIndex((row) => row.id === 9003), 2);
   firstThread.messages.push({ id: 9002, message_type: 3, content: "We are offline, but we will reply", private: false, conversation_id: firstThread.id });
   const withOffline = (await (await get(firstAgain)).json()).messages;
-  assert.deepEqual(withOffline.at(-1), { id: 9002, text: "We are offline, but we will reply", direction: "support", at: null, author: null });
+  assert.deepEqual(withOffline.at(-1), { id: 9002, text: "We are offline, but we will reply", direction: "support", at: null, author: null, attachments: [] });
   checks.push("The automatic out-of-office message (Chatwoot template message) is shown to the customer as a support message");
 
   // Operator deletes a contact in Chatwoot while its browser session is still alive.
@@ -758,6 +799,211 @@ try {
   assert.deepEqual([p1.topics.length, p2.topics.length, p1.pages, p1.total], [25, 6, 2, 31]);
   assert.equal(new Set([...p1.topics, ...p2.topics].map((t) => t.id)).size, 31);
   checks.push("A customer with more than 25 topics reaches all of them page by page (the Chatwoot per-contact list cap is avoided)");
+  // ---- attachments (files) ----
+  const text8 = (s) => new TextEncoder().encode(s);
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...text8("IHDR"), 1, 2, 3, 4, 5, 6, 7, 8]);
+  const pdf = text8("%PDF-1.7\n% a test document\n");
+  const filler = (size, head) => { const b = new Uint8Array(size); b.set(head); return b; };
+  const upload = (cookie, path, fields, list, extra = {}) => {
+    const form = new MiniFormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    for (const file of list) form.append("files", new Blob([file.bytes], { type: file.type ?? "application/octet-stream" }), file.name);
+    return call("/api/support/topics" + path, { method: "POST", headers: { Cookie: cookie, Origin: site, ...extra }, body: form });
+  };
+  const download = (cookie, id, messageId, attachmentId) => call(`/api/support/topics/${id}/messages/${messageId}/attachments/${attachmentId}`, { headers: { Cookie: cookie } });
+  const operator = (row, { content = null, type = 1, priv = false, files: list = [] }) => { // something the team attached: nothing is promised about it
+    const id = row.messages.length + 1;
+    const attachments = list.map((f) => {
+      const aid = ++attachmentSeq, path = `/rails/active_storage/blobs/redirect/op${aid}/${encodeURIComponent(f.name)}`;
+      if (f.bytes) blobs.set(path, { bytes: f.bytes, type: f.type ?? "application/octet-stream" });
+      return { id: aid, message_id: id, file_type: f.kind ?? "file", extension: f.name.split(".").pop(), file_size: f.bytes?.length ?? 0, data_url: f.url ?? "https://chat.example.invalid" + path };
+    });
+    row.messages.push({ id, message_type: type, content, private: priv, attachments, created_at: ++topicClock, sender: { type: "user", available_name: "Stan Ishchenko" } });
+    return { id, attachments };
+  };
+  tokenUser = "files-a";
+  const fa = session(await login());
+  tokenUser = "files-b";
+  const fb = session(await login());
+  const meFiles = await (await call("/api/support/session", { headers: { Cookie: fa } })).json();
+  assert.deepEqual([meFiles.attachments.files, meFiles.attachments.fileBytes, meFiles.attachments.totalBytes], [5, 10 * 1024 * 1024, 20 * 1024 * 1024]);
+  assert.match(meFiles.attachments.accept, /\.pdf/); assert.doesNotMatch(meFiles.attachments.accept, /svg|html|exe/);
+  checks.push("The session tells the page whether files are on and the limits (5 files, 10 MB each, 20 MB together) and the extensions it may offer");
+  const t1 = (await asJson(await post(fa, "", { requestId: randomUUID(), message: "Question with files" }))).body.id;
+  const row1 = topicRows.find((r) => r.id === t1);
+  const rq = randomUUID();
+  const sentOne = await upload(fa, `/${t1}/messages`, { requestId: rq, message: "Here is my screenshot" }, [{ name: "shot.png", bytes: png, type: "text/html" }]);
+  assert.equal(sentOne.status, 200);
+  const seen1 = seenUploads.at(-1);
+  assert.deepEqual([seen1.fields.message_type, seen1.fields.private, seen1.fields.content], ["incoming", "false", "Here is my screenshot"]);
+  assert.equal(Object.values(JSON.parse(seen1.fields.content_attributes))[0], rq);
+  assert.deepEqual(seen1.files.map((f) => [f.name, f.type, Array.from(f.bytes)]), [["shot.png", "image/png", Array.from(png)]]); // our type, not the browser's "text/html"
+  checks.push("A reply with a file reaches Chatwoot as one multipart message: the text, the request marker and the file under the type decided by its bytes");
+  const listing = await asJson(await api(fa, `/${t1}/messages`));
+  const mine1 = listing.body.messages.at(-1);
+  assert.deepEqual(mine1.attachments, [{ id: row1.messages.at(-1).attachments[0].id, name: "shot.png", size: png.length, image: true }]);
+  assert.doesNotMatch(JSON.stringify(listing.body), /active_storage|chat\.example\.invalid|data_url|thumb_url|sig\d/);
+  checks.push("The page is told name, size and 'is a picture' for a file, never an address of Chatwoot's storage");
+  const got = await download(fa, t1, mine1.id, mine1.attachments[0].id);
+  assert.equal(got.status, 200);
+  assert.deepEqual(Array.from(new Uint8Array(await got.arrayBuffer())), Array.from(png));
+  assert.equal(got.headers.get("Content-Type"), "image/png");
+  assert.match(got.headers.get("Content-Disposition"), /^inline; filename="shot\.png"/);
+  assert.equal(got.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.match(got.headers.get("Content-Security-Policy"), /sandbox/);
+  assert.match(got.headers.get("Cache-Control"), /private/);
+  assert.equal(got.headers.get("Cross-Origin-Resource-Policy"), "same-origin");
+  checks.push("The owner downloads the picture through the Worker (Chatwoot's redirect followed, no token sent to the file address) and it is shown inline with nosniff, a sandboxing policy and private caching");
+  const onlyFile = await upload(fa, `/${t1}/messages`, { requestId: randomUUID(), message: "" }, [{ name: "My CV.pdf", bytes: pdf }]);
+  assert.equal(onlyFile.status, 200);
+  const afterFile = (await asJson(await api(fa, `/${t1}/messages`))).body.messages.at(-1);
+  assert.deepEqual([afterFile.text, afterFile.attachments[0].name, afterFile.attachments[0].image], ["", "My CV.pdf", false]);
+  assert.equal((await asJson(await api(fa, "?tab=open"))).body.topics.find((t) => t.id === t1).preview, "\u{1F4CE} My CV.pdf");
+  const pdfGot = await download(fa, t1, afterFile.id, afterFile.attachments[0].id);
+  assert.deepEqual([pdfGot.status, pdfGot.headers.get("Content-Type")], [200, "application/octet-stream"]);
+  assert.match(pdfGot.headers.get("Content-Disposition"), /^attachment; filename="My CV\.pdf"/);
+  assert.equal((await upload(fa, `/${t1}/messages`, { requestId: randomUUID(), message: "  " }, [])).status, 400);
+  checks.push("A message of only a file is allowed and shown, its preview is the file name, a document is a download of a neutral type, and no text and no file is refused");
+  const sentBefore = row1.messages.length;
+  assert.equal((await upload(fa, `/${t1}/messages`, { requestId: rq, message: "Here is my screenshot" }, [{ name: "shot.png", bytes: png }])).status, 200);
+  assert.equal(row1.messages.length, sentBefore);
+  assert.equal((await upload(fa, `/${t1}/messages`, { requestId: rq, message: "Here is my screenshot" }, [{ name: "shot.png", bytes: Uint8Array.from([...png, 9]) }])).status, 409);
+  assert.equal(row1.messages.length, sentBefore);
+  topicFault = "reply_committed_then_lost";
+  const lostFiles = randomUUID();
+  assert.equal((await upload(fa, `/${t1}/messages`, { requestId: lostFiles, message: "Lost answer with a file" }, [{ name: "a.pdf", bytes: pdf }])).status, 503);
+  topicFault = "none";
+  assert.equal((await upload(fa, `/${t1}/messages`, { requestId: lostFiles, message: "Lost answer with a file" }, [{ name: "a.pdf", bytes: pdf }])).status, 200);
+  assert.equal(row1.messages.filter((m) => m.content === "Lost answer with a file").length, 1);
+  checks.push("The same request is written once (also when the answer was lost), the same id with another file is a conflict, and a retry does not upload the file twice");
+  tokenUser = "files-b"; // fb owns t2 and takes the refusals, so fa's write allowance is not used up
+  const t2 = (await asJson(await post(fb, "", { requestId: randomUUID(), message: "Topic for refused files" }))).body.id;
+  const row2 = topicRows.find((r) => r.id === t2);
+  const refuse = async (list, status, error, fields = { message: "x file" }) => {
+    const before = row2.messages.length;
+    const res = await asJson(await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), ...fields }, list));
+    assert.deepEqual([res.status, res.body.error], [status, error], JSON.stringify(list.map((f) => f.name)));
+    assert.equal(row2.messages.length, before, "nothing may reach Chatwoot");
+  };
+  await refuse([{ name: "invoice.pdf", bytes: Uint8Array.from([0x4d, 0x5a, 0, 0]) }], 415, "file_content_mismatch");
+  await refuse([{ name: "page.jpg", bytes: text8("<html><script>alert(1)</script>") }], 415, "file_content_mismatch");
+  await refuse([{ name: "logo.svg", bytes: text8("<svg xmlns='http://www.w3.org/2000/svg'/>") }], 415, "file_type_not_allowed");
+  await refuse([{ name: "run.exe", bytes: pdf }], 415, "file_type_not_allowed");
+  await refuse([{ name: "noext", bytes: pdf }], 415, "file_type_not_allowed");
+  await refuse([{ name: "empty.pdf", bytes: new Uint8Array(0) }], 400, "file_empty");
+  await refuse(Array.from({ length: 6 }, (_, i) => ({ name: `f${i}.pdf`, bytes: pdf })), 400, "too_many_files");
+  await refuse([{ name: "big.pdf", bytes: filler(10 * 1024 * 1024 + 1, pdf) }], 413, "file_too_large");
+  await refuse([0, 1, 2].map((i) => ({ name: `part${i}.pdf`, bytes: filler(6_995_000, pdf) })), 413, "files_too_large");
+  { // over the ceiling the Worker answers 413 without reading the rest; a client still sending may see the connection closed instead of the answer, which is also a refusal
+    const before = row2.messages.length;
+    let outcome;
+    try { outcome = (await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), message: "x file" }, [{ name: "huge.pdf", bytes: filler(21_500_000, pdf) }])).status; } catch { outcome = "closed"; }
+    assert.ok([413, "closed"].includes(outcome), String(outcome));
+    assert.equal(row2.messages.length, before);
+  }
+  checks.push("Refused with nothing written to Chatwoot: an executable named .pdf, HTML named .jpg, svg, exe, no extension, an empty file, six files, one file over 10 MB, files over 20 MB together, a request over the ceiling");
+  const oddForm = new MiniFormData(); oddForm.set("requestId", randomUUID()); oddForm.set("message", "x file"); oddForm.append("files", "a text part, not a file");
+  assert.equal((await call(`/api/support/topics/${t2}/messages`, { method: "POST", headers: { Cookie: fb, Origin: site }, body: oddForm })).status, 400);
+  assert.equal((await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), message: "x file" }, [{ name: "a.pdf", bytes: pdf }], { Origin: "https://other.invalid" })).status, 403);
+  assert.equal((await call(`/api/support/topics/${t2}/messages`, { method: "POST", headers: { Origin: site }, body: oddForm })).status, 401);
+  const unsafe = await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), message: "odd name" }, [{ name: "../../evil\u202Egnp.pdf", bytes: pdf }]);
+  assert.equal(unsafe.status, 200);
+  assert.equal(seenUploads.at(-1).files[0].name, "evilgnp.pdf");
+  const started = Date.now();
+  const hugeName = await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), message: "hostile name" }, [{ name: "a" + ".".repeat(200_000) + "b.pdf", bytes: pdf }]);
+  assert.equal(hugeName.status, 200); assert.ok(Date.now() - started < 5000, "a hostile file name must not cost seconds");
+  assert.ok(seenUploads.at(-1).files[0].name.length <= 100 && seenUploads.at(-1).files[0].name.endsWith(".pdf"));
+  assert.equal((await upload(fb, `/${t2}/messages`, { requestId: randomUUID(), message: "x".repeat(13000) }, [{ name: "a.pdf", bytes: pdf }])).status, 400);
+  checks.push("A text part named 'files', a write from another site and a request without a session are refused; a path and a direction-changing character in a file name are removed before Chatwoot sees it");
+  const foreignTry = await asJson(await upload(fa, `/${t2}/messages`, { requestId: randomUUID(), message: "not my topic" }, [{ name: "a.pdf", bytes: pdf }]));
+  assert.deepEqual([foreignTry.status, foreignTry.body.error], [404, "topic_not_found"]);
+  const fbMessage = row2.messages.find((m) => m.attachments?.length);
+  assert.equal((await download(fa, t2, fbMessage.id, fbMessage.attachments[0].id)).status, 404);
+  assert.equal((await download(fb, t1, mine1.id, mine1.attachments[0].id)).status, 404);
+  checks.push("Another customer can neither add a file to a topic nor download a file of it: the same 'not found' as a missing one");
+  const op = operator(row1, { content: "Please fill the form", files: [{ name: "form.pdf", bytes: pdf }] });
+  const fake = operator(row1, { content: "A picture", files: [{ name: "photo.png", kind: "image", bytes: text8("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), type: "image/png" }] });
+  const page = operator(row1, { content: null, files: [{ name: "page.html", bytes: text8("<script>alert(1)</script>"), type: "text/html" }] });
+  const note = operator(row1, { content: "internal", priv: true, files: [{ name: "salary.pdf", bytes: pdf }] });
+  const system = operator(row1, { content: "Assigned", type: 2, files: [{ name: "log.pdf", bytes: pdf }] });
+  const shown = (await asJson(await api(fa, `/${t1}/messages`))).body.messages;
+  assert.deepEqual(shown.filter((m) => [op.id, fake.id, page.id, note.id, system.id].includes(m.id)).map((m) => [m.id, m.attachments.map((a) => [a.name, a.image])]),
+    [[op.id, [["form.pdf", false]]], [fake.id, [["photo.png", true]]], [page.id, [["page.html", false]]]]);
+  const opGot = await download(fa, t1, op.id, op.attachments[0].id);
+  assert.deepEqual([opGot.status, opGot.headers.get("Content-Type")], [200, "application/octet-stream"]);
+  const fakeGot = await download(fa, t1, fake.id, fake.attachments[0].id);
+  assert.match(fakeGot.headers.get("Content-Disposition"), /^attachment/);
+  assert.equal(fakeGot.headers.get("Content-Type"), "application/octet-stream"); // "photo.png" whose bytes are an svg with a script is never shown inline
+  const pageGot = await download(fa, t1, page.id, page.attachments[0].id);
+  assert.deepEqual([pageGot.headers.get("Content-Type"), pageGot.headers.get("X-Content-Type-Options")], ["application/octet-stream", "nosniff"]);
+  assert.equal((await download(fa, t1, note.id, note.attachments[0].id)).status, 404);
+  assert.equal((await download(fa, t1, system.id, system.attachments[0].id)).status, 404);
+  assert.equal((await download(fa, t1, op.id, op.attachments[0].id + 1)).status, 404);
+  assert.equal((await download(fa, t1, op.id + 7, op.attachments[0].id)).status, 404);
+  for (const bad of ["abc/attachments/1", "1/attachments/abc", "1/attachments/", "-1/attachments/1"]) assert.equal((await call(`/api/support/topics/${t1}/messages/${bad}`, { headers: { Cookie: fa } })).status, 404, bad);
+  assert.equal((await call(`/api/support/topics/${t1}/messages/${op.id}/attachments/${op.attachments[0].id}`, { headers: { Cookie: "" } })).status, 401);
+  checks.push("A file the team attached is a download of a neutral type unless its bytes are a real raster picture (an svg named .png, an html page); a private note's file, a system line's file, a wrong file id or message id and malformed ids are 'not found'");
+  const away = operator(row1, { content: "Link", files: [{ name: "x.pdf", url: "https://evil.invalid/x.pdf" }] });
+  const plain = operator(row1, { content: "Link", files: [{ name: "y.pdf", url: "http://chat.example.invalid/y.pdf" }] });
+  assert.equal((await download(fa, t1, away.id, away.attachments[0].id)).status, 502);
+  assert.equal((await download(fa, t1, plain.id, plain.attachments[0].id)).status, 502); // not a signed file path: only Chatwoot itself over https, so http is refused
+  for (const mode of ["foreign_redirect", "loop"]) {
+    blobMode = mode;
+    assert.equal((await download(fa, t1, op.id, op.attachments[0].id)).status, 502, mode);
+  }
+  blobMode = "http_redirect"; // a signed path named on http is fetched over https from the configured Chatwoot: the downgrade changes nothing
+  assert.equal((await download(fa, t1, op.id, op.attachments[0].id)).status, 200);
+  blobMode = "normal";
+  const oldHost = operator(row1, { content: "Old domain", files: [{ name: "old.pdf", bytes: pdf, url: "https://old-name.invalid/rails/active_storage/blobs/redirect/old1/old.pdf" }] });
+  blobs.set("/rails/active_storage/blobs/redirect/old1/old.pdf", { bytes: pdf, type: "application/pdf" });
+  assert.equal((await download(fa, t1, oldHost.id, oldHost.attachments[0].id)).status, 200); // Chatwoot still names its old public address (FRONTEND_URL): the file is fetched from the configured one
+  blobMode = "missing";
+  assert.equal((await download(fa, t1, op.id, op.attachments[0].id)).status, 404);
+  blobMode = "normal";
+  assert.equal(foreignFetches, 0, "the Worker must never fetch from a host that is not Chatwoot");
+  checks.push("The Worker never fetches a file from another host, over http, through a redirect to another host or in a loop; a missing file is 'not found'");
+  const t3 = await asJson(await upload(fa, "", { requestId: randomUUID(), subject: "With files", message: "Please check my CV" }, [{ name: "cv.pdf", bytes: pdf }]));
+  assert.equal(t3.status, 201);
+  const row3 = topicRows.find((r) => r.id === t3.body.id);
+  assert.deepEqual(row3.messages.map((m) => [m.content, (m.attachments ?? []).length]), [["Please check my CV", 0], [null, 1]]);
+  assert.equal(Object.values(row3.messages[1].content_attributes)[0].endsWith("-files"), true);
+  const t3again = await asJson(await upload(fa, "", { requestId: seenUploads.at(-1) && Object.values(row3.messages[1].content_attributes)[0].replace(/-files$/, ""), subject: "With files", message: "Please check my CV" }, [{ name: "cv.pdf", bytes: pdf }]));
+  assert.deepEqual([t3again.status, t3again.body.id, row3.messages.length], [200, row3.id, 2]);
+  const rf = randomUUID();
+  topicFault = "upload_rejected";
+  const failedFiles = await asJson(await upload(fa, "", { requestId: rf, message: "Topic whose file is refused" }, [{ name: "cv.pdf", bytes: pdf }]));
+  assert.deepEqual([failedFiles.status, failedFiles.body.filesFailed], [201, true]);
+  const row4 = topicRows.find((r) => r.id === failedFiles.body.id);
+  assert.equal(row4.messages.length, 1);
+  topicFault = "none";
+  const healed = await asJson(await upload(fa, "", { requestId: rf, message: "Topic whose file is refused" }, [{ name: "cv.pdf", bytes: pdf }]));
+  assert.deepEqual([healed.status, healed.body.id, healed.body.filesFailed, row4.messages.length], [200, row4.id, undefined, 2]);
+  assert.equal((await asJson(await upload(fa, "", { requestId: rf, message: "Topic whose file is refused" }, [{ name: "cv.pdf", bytes: pdf }]))).status, 200);
+  assert.equal(row4.messages.length, 2);
+  checks.push("A new topic with files is created with its text and then its files; a retry makes no second topic or file message; when the files fail the topic still exists and the retry delivers them once");
+  await worker.dispose(); hourlyMb = "1"; worker = runtime(); // an hour's budget of 1 MB
+  tokenUser = "files-c"; const fc = session(await login());
+  const t5 = (await asJson(await post(fc, "", { requestId: randomUUID(), message: "Topic for the upload budget" }))).body.id;
+  const row5 = topicRows.find((r) => r.id === t5);
+  const chunk = (name) => [{ name, bytes: filler(400_000, pdf) }];
+  assert.equal((await upload(fc, `/${t5}/messages`, { requestId: randomUUID(), message: "one" }, chunk("a.pdf"))).status, 200);
+  assert.equal((await upload(fc, `/${t5}/messages`, { requestId: randomUUID(), message: "two" }, chunk("b.pdf"))).status, 200);
+  const budgetRefused = await asJson(await upload(fc, `/${t5}/messages`, { requestId: randomUUID(), message: "three" }, chunk("c.pdf")));
+  assert.deepEqual([budgetRefused.status, budgetRefused.body.error], [429, "upload_limit"]);
+  assert.equal(row5.messages.filter((m) => m.attachments?.length).length, 2);
+  assert.equal((await post(fc, `/${t5}/messages`, { requestId: randomUUID(), message: "text still goes" })).status, 200); // only files are limited
+  checks.push("A customer may upload only so many bytes an hour: the next upload is refused with 429 upload_limit and writes nothing, text messages still go");
+  await worker.dispose(); hourlyMb = ""; worker = runtime();
+  await worker.dispose(); attachmentsFlag = "0"; worker = runtime();
+  assert.equal((await (await call("/api/support/session", { headers: { Cookie: fa } })).json()).attachments, null);
+  assert.deepEqual(await asJson(await upload(fa, `/${t1}/messages`, { requestId: randomUUID(), message: "with a file" }, [{ name: "a.pdf", bytes: pdf }])), { status: 400, body: { error: "attachments_disabled" } });
+  const offList = (await asJson(await api(fa, `/${t1}/messages`))).body.messages;
+  assert.ok(offList.every((m) => m.attachments.length === 0));
+  assert.ok(!offList.some((m) => m.id === page.id), "a message of files only does not exist while files are off");
+  assert.equal((await download(fa, t1, op.id, op.attachments[0].id)).status, 404);
+  assert.doesNotMatch((await asJson(await api(fa, "?tab=open"))).body.topics.find((t) => t.id === t1).preview, /\u{1F4CE}/u);
+  await worker.dispose(); attachmentsFlag = "1"; worker = runtime();
+  checks.push("With files switched off the session says so, a file upload is refused, no file is listed or downloadable, and a message of files only is invisible");
   // A contact deleted in Chatwoot: starting a topic ends the session instead of failing forever.
   tokenUser = "gone-user";
   const goneCookie = session(await login());

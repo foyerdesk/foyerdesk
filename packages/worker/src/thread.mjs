@@ -1,12 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import * as topics from "./topics.mjs";
 import { trimSlashes } from "./contact.mjs";
+import * as files from "./attachments.mjs";
 
 const chatwootOrigin = (env) => trimSlashes(String(env.CHATWOOT_BASE_URL));
 const base = (env) => `${chatwootOrigin(env)}/api/v1/accounts/${String(env.CHATWOOT_ACCOUNT_ID)}`;
 // Name of the message attribute that carries the visitor's request id, so a retried request is recognised. Changing it loses that recognition for old messages.
 let requestMarker = "foyerdesk_request_id";
 const writeLimit = 30;
+const readLimit = 120; // downloads a minute per customer
+// Attachments are an opt-in of the site (ATTACHMENTS=1). Off, a message of files only does not exist for the customer and no file is offered.
+export const attachmentsOn = (env) => String(env.ATTACHMENTS ?? "") === "1";
+// The marker of the second message of a new topic that carries the files (a topic is created with its text first; Chatwoot cannot attach files to the creating call).
+const FILES_MARKER = "-files";
 
 export class TestSupportThread extends DurableObject {
   constructor(ctx, env) {
@@ -47,16 +53,34 @@ export class TestSupportThread extends DurableObject {
     return false;
   }
 
+  // The bytes a customer sends in an hour are limited. Kept in memory like the write limit; recorded only when the upload is about to go to Chatwoot.
+  chargeUpload(list) {
+    const outcome = files.chargeUpload(this.uploaded ?? [], Date.now(), list.reduce((sum, file) => sum + file.bytes.length, 0), files.hourlyBytes(this.env));
+    this.uploaded = outcome.history;
+    return outcome.ok;
+  }
+
+  tooManyReads() {
+    const now = Date.now();
+    this.recentReads = (this.recentReads ?? []).filter((at) => now - at < 60000);
+    if (this.recentReads.length >= readLimit) return true;
+    this.recentReads.push(now);
+    return false;
+  }
+
+  // data: an object (sent as JSON) or a FormData (a message with files; the boundary header is set by fetch, and a file may take longer than a text).
   async api(path, data) {
+    const upload = data instanceof FormData;
     const response = await fetch(base(this.env) + path, {
       method: data ? "POST" : "GET",
-      headers: { api_access_token: this.env.CHATWOOT_APPLICATION_TOKEN, "Content-Type": "application/json" },
-      body: data ? JSON.stringify(data) : undefined,
-      signal: AbortSignal.timeout(5000),
+      headers: upload ? { api_access_token: this.env.CHATWOOT_APPLICATION_TOKEN } : { api_access_token: this.env.CHATWOOT_APPLICATION_TOKEN, "Content-Type": "application/json" },
+      body: data ? (upload ? data : JSON.stringify(data)) : undefined,
+      signal: AbortSignal.timeout(upload ? 30000 : 5000),
     });
     if (response.status === 404 && path.startsWith("/contacts/")) throw new Error("contact_gone");
     if (response.status === 404 && path.startsWith("/conversations/")) throw new Error("topic_not_found");
     if (response.status === 404 && path === "/conversations") throw new Error("contact_gone"); // the contact or its inbox link was deleted
+    if (response.status === 422) throw new Error("chatwoot_rejected"); // Chatwoot looked at the request and refused it (a file it does not accept): nothing was written
     if (!response.ok) throw new Error("chatwoot_request_failed");
     return response.json();
   }
@@ -88,17 +112,19 @@ export class TestSupportThread extends DurableObject {
     // Time and the replying team member's first name are shown on the page. Template/automatic messages have no author.
     const authorOf = (m) => m.message_type === 1 && m.sender?.type === "user" && typeof m.sender.available_name === "string" &&
       m.sender.available_name.trim() && !/api/i.test(m.sender.available_name) ? m.sender.available_name.trim().split(/\s+/)[0].slice(0, 40) : null;
-    return messages.filter(topics.showsToCustomer)
-      .map((m) => ({ id: m.id, conversation_id: m.conversation_id, message_type: m.message_type, text: textOf(m),
+    const on = attachmentsOn(this.env);
+    const listed = (m) => (on && Array.isArray(m.attachments) ? m.attachments.filter((a) => a && Number.isSafeInteger(a.id) && typeof a.data_url === "string") : []);
+    return messages.map((m) => ({ ...m, attachments: listed(m) })).filter(topics.showsToCustomer)
+      .map((m) => ({ id: m.id, conversation_id: m.conversation_id, message_type: m.message_type, text: typeof m.content === "string" ? textOf(m) : "",
         direction: m.message_type === 0 ? "visitor" : "support",
-        at: Number.isFinite(m.created_at) ? m.created_at : null, author: authorOf(m) }))
+        at: Number.isFinite(m.created_at) ? m.created_at : null, author: authorOf(m), attachments: m.attachments.map(files.describe) }))
       .sort((x, y) => x.id - y.id);
   }
 
   async deliver(mapping, rows, hasMore) {
     const last = rows.at(-1);
     if (last?.message_type === 1) await this.markSeen(mapping, { id: last.id, conversation_id: last.conversation_id });
-    return { messages: rows.map(({ id, text, direction, at, author }) => ({ id, text, direction, at, author })), hasMore };
+    return { messages: rows.map(({ id, text, direction, at, author, attachments }) => ({ id, text, direction, at, author, attachments })), hasMore };
   }
 
   // One page of the thread, newest first when walking conversations: the latest `limit` messages, or the `limit` before `before`.
@@ -166,7 +192,7 @@ export class TestSupportThread extends DurableObject {
 
   async listTopics(mapping, tab, page) {
     const response = await this.api(`/conversations/filter?page=${page}`, { payload: topics.listFilter(mapping, tab) });
-    return topics.topicPage(response, mapping, page);
+    return topics.topicPage(response, mapping, page, { attachments: attachmentsOn(this.env) });
   }
 
   // One page of one topic's messages, same cursors as the single thread: latest 20, ?before=, ?after=.
@@ -185,21 +211,59 @@ export class TestSupportThread extends DurableObject {
     return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts))))).join(",");
   }
 
-  async createTopic(mapping, requestId, input) {
+  // A message with files: the text (may be empty when there are files), the request marker, and the files themselves under the name Chatwoot reads them by.
+  // content_attributes goes as a JSON string, which Chatwoot's MessageBuilder accepts for a multipart request.
+  formFor(content, marker, list) {
+    const form = new FormData();
+    form.set("message_type", "incoming"); form.set("private", "false"); form.set("content", content);
+    form.set("content_attributes", JSON.stringify({ [requestMarker]: marker }));
+    for (const file of list) form.append("attachments[]", new File([file.bytes], file.name, { type: file.mime }));
+    return form;
+  }
+
+  // SHA-256 of every file, so the same request id with other files is a conflict and the same files are the same request.
+  async fingerprint(list) {
+    return Promise.all(list.map(async (f) => [f.name, Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", f.bytes)), (b) => b.toString(16).padStart(2, "0")).join("")]));
+  }
+
+  // A new topic is created with its text; its files follow as a second message (Chatwoot does not take files on the creating call).
+  // Returns true when the files could not be sent: the topic exists, and the page tells the customer to attach them again.
+  async sendTopicFiles(id, requestId, key, list) {
+    if (!list.length) return false;
+    const record = await this.ctx.storage.get(key);
+    if (record?.files === "accepted") return false;
+    try {
+      if (!(await this.hasMarker(id, requestId + FILES_MARKER))) {
+        if (!this.chargeUpload(list)) return true; // the topic exists; its files wait for the next try
+        await this.api(`/conversations/${id}/messages`, this.formFor("", requestId + FILES_MARKER, list));
+      }
+    } catch { return true; }
+    await this.ctx.storage.put(key, { ...record, files: "accepted" });
+    return false;
+  }
+
+  async createTopic(mapping, requestId, input, uploads = []) {
     if (this.tooMany()) return { error: "rate_limited" };
     const valid = topics.validateNewTopic(input ?? {});
     if (valid.error) return { error: valid.error };
-    const digest = await this.digestOf("create", valid.subject, valid.message);
+    const checked = files.checkFiles(uploads);
+    if (checked.error) return { error: checked.error };
+    if (checked.files.length && !attachmentsOn(this.env)) return { error: "attachments_disabled" };
+    const digest = await this.digestOf("create", valid.subject, valid.message, await this.fingerprint(checked.files));
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.remember();
       const key = "topic-request:" + requestId;
       const seen = await this.ctx.storage.get(key);
       if (seen && seen.digest !== digest) return { error: "conflict" };
-      if (seen?.conversationId) return { id: seen.conversationId, repeated: true };
+      const done = async (id, repeated) => {
+        const filesFailed = await this.sendTopicFiles(id, requestId, key, checked.files);
+        return { id, ...(repeated ? { repeated: true } : {}), ...(filesFailed ? { filesFailed: true } : {}) };
+      };
+      if (seen?.conversationId) return done(seen.conversationId, true);
       if (seen) { // answer lost last time: find the topic the first attempt created before anything is written again
         const found = (await this.api(`/conversations/filter?page=1`, { payload: topics.listFilter(mapping, "open") })).payload
           ?.find((row) => row.custom_attributes?.request_id === requestId && topics.ownedTopic(row, mapping));
-        if (found) { await this.ctx.storage.put(key, { at: Date.now(), digest, conversationId: found.id }); return { id: found.id, repeated: true }; }
+        if (found) { await this.ctx.storage.put(key, { ...seen, at: Date.now(), conversationId: found.id }); return done(found.id, true); }
       } else {
         const open = await this.api(`/conversations/filter?page=1`, { payload: topics.listFilter(mapping, "open") });
         if ((open.meta?.all_count ?? 0) >= topics.MAX_ACTIVE_TOPICS) return { error: "too_many_open_topics" };
@@ -212,7 +276,7 @@ export class TestSupportThread extends DurableObject {
           message: { content: valid.message, message_type: "incoming", private: false, content_attributes: { [requestMarker]: requestId } } });
       } catch (error) { if (String(error?.message).includes("contact_gone")) throw error; return { error: "unconfirmed" }; }
       await this.ctx.storage.put(key, { at: Date.now(), digest, conversationId: created.id });
-      return { id: created.id };
+      return done(created.id, false);
     });
   }
 
@@ -230,13 +294,16 @@ export class TestSupportThread extends DurableObject {
     return false;
   }
 
-  async replyTopic(mapping, id, requestId, text) {
+  async replyTopic(mapping, id, requestId, text, uploads = []) {
     if (this.tooMany()) return { error: "rate_limited" };
     const message = topics.cleanText(text);
-    if (!message) return { error: "message_required" };
+    const checked = files.checkFiles(uploads);
+    if (checked.error) return { error: checked.error };
+    if (checked.files.length && !attachmentsOn(this.env)) return { error: "attachments_disabled" };
+    if (!message && !checked.files.length) return { error: "message_required" };
     if (message.length > topics.MESSAGE_MAX) return { error: "message_too_long" };
     await this.ownedTopic(mapping, id);
-    const digest = await this.digestOf("reply", id, message);
+    const digest = await this.digestOf("reply", id, message, await this.fingerprint(checked.files));
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.remember();
       const key = "topic-request:" + requestId;
@@ -251,12 +318,29 @@ export class TestSupportThread extends DurableObject {
       } else {
         await this.ctx.storage.put(key, { at: Date.now(), digest, status: "pending" });
       }
+      if (checked.files.length && !this.chargeUpload(checked.files)) return { error: "upload_limit" };
       try {
-        await this.api(`/conversations/${id}/messages`, { message_type: "incoming", content: message, private: false, content_attributes: { [requestMarker]: requestId } });
-      } catch { return { error: "unconfirmed" }; }
+        await this.api(`/conversations/${id}/messages`, checked.files.length ? this.formFor(message, requestId, checked.files)
+          : { message_type: "incoming", content: message, private: false, content_attributes: { [requestMarker]: requestId } });
+      } catch (error) { return { error: String(error?.message).includes("chatwoot_rejected") ? "attachment_rejected" : "unconfirmed" }; }
       await this.ctx.storage.put(key, { at: Date.now(), digest, status: "accepted" });
       return { accepted: true };
     });
+  }
+
+  // Where the bytes of one attachment can be fetched, after proving it belongs to a message this customer may see in a topic this customer owns.
+  // Chatwoot has no call "one attachment by id", so the message is read (after=id-1 and before=id+1 is exactly that message) and the attachment looked up in it.
+  // Private notes, system lines and other people's topics answer the same as a missing file: not found.
+  async attachmentSource(mapping, id, messageId, attachmentId) {
+    if (!attachmentsOn(this.env)) throw new Error("topic_not_found");
+    if (this.tooManyReads()) throw new Error("rate_limited");
+    await this.ownedTopic(mapping, id);
+    const raw = (await this.api(`/conversations/${id}/messages?after=${messageId - 1}&before=${messageId + 1}`)).payload ?? [];
+    const message = raw.find((m) => m.id === messageId);
+    if (!message || !topics.showsToCustomer(message)) throw new Error("topic_not_found");
+    const attachment = (message.attachments ?? []).find((a) => a?.id === attachmentId);
+    if (!attachment || typeof attachment.data_url !== "string") throw new Error("topic_not_found");
+    return { url: attachment.data_url, name: files.describe(attachment).name, size: files.describe(attachment).size };
   }
 
   // The customer can only close or reopen their own topic. Asking for the state it already has is not an error (double click).

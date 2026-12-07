@@ -1,7 +1,9 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { configureChatwoot, participantIdentifier, provisionApiContact } from "./contact.mjs";
 import { sessionMaxAge } from "./session.mjs";
-import { readLimited } from "./limits.mjs";
+import { readLimited, readLimitedBytes } from "./limits.mjs";
+import * as files from "./attachments.mjs";
+import { attachmentsOn } from "./thread.mjs";
 import { EmailLinkStore, confirmPage, linkLifetimeSeconds, mailboxKey, networkKey, normalizeEmail, sendLink, sha256Hex, tokenPattern } from "./emaillink.mjs";
 import { oidcEndpoints, oidcSettings, providerTimeout, signingAlgorithms } from "./oidc.mjs";
 import { html, script } from "./page.mjs";
@@ -291,7 +293,7 @@ async function whoAmI(request, env) {
   const sessionId = await sessionIdFrom(request, env);
   const identity = sessionId ? await env.SUPPORT_SESSIONS.getByName(sessionId).read() : null;
   if (!identity) return result(401, { error: "sign_in_required" });
-  return result(200, { account: identity.account ?? null });
+  return result(200, { account: identity.account ?? null, attachments: attachmentsOn(env) ? { files: files.LIMITS.files, fileBytes: files.LIMITS.fileBytes, totalBytes: files.LIMITS.totalBytes, accept: files.ACCEPT } : null });
 }
 
 async function messages(request, url, env) {
@@ -378,6 +380,54 @@ async function logout(request, url, env) {
 }
 
 // ---- Topics. New routes next to /api/support/messages; the single-thread route above is unchanged. ----
+// ---- Attachments: a file is only ever sent to the browser through the Worker, after the owner check (thread.attachmentSource) ----
+const DOWNLOAD_MAX = 40 * 1024 * 1024; // Chatwoot's own upload limit
+const REDIRECTS = [301, 302, 303, 307, 308];
+const concat = (parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; };
+
+async function serveAttachment(source, env) {
+  const unavailable = () => result(502, { error: "attachment_unavailable" });
+  const origin = String(env.CHATWOOT_BASE_URL).replace(/\/+$/, "");
+  let target = source.url, upstream;
+  for (let hop = 0; ; hop += 1) {
+    // Every address, the first and each redirect, is Chatwoot's signed file path on the configured Chatwoot, or a listed storage host over https: the address comes from Chatwoot's JSON, not from the customer, but it is still checked.
+    const fetchable = hop > 3 ? null : files.resolveSource(target, origin, env.ATTACHMENT_HOSTS);
+    if (!fetchable) return unavailable();
+    target = fetchable;
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000); // the wait for the answer, not for the whole file
+    try { upstream = await fetch(target, { redirect: "manual", signal: abort.signal }); } catch { return unavailable(); } finally { clearTimeout(timer); }
+    if (!REDIRECTS.includes(upstream.status)) break;
+    const next = upstream.headers.get("Location");
+    await upstream.body?.cancel();
+    try { target = new URL(next ?? "", target).href; } catch { return unavailable(); }
+  }
+  if (upstream.status === 404) return result(404, { error: "topic_not_found" });
+  if (!upstream.ok || !upstream.body) return unavailable();
+  const declared = Number(upstream.headers.get("Content-Length") ?? 0);
+  if (declared > DOWNLOAD_MAX) { await upstream.body.cancel(); return unavailable(); }
+  // The first bytes decide how it is shown (an operator can attach anything): a raster picture inline, everything else as a download of a neutral type.
+  const reader = upstream.body.getReader(), held = [];
+  let head = new Uint8Array(0);
+  while (head.length < 16) { const { done, value } = await reader.read(); if (done) break; held.push(value); head = concat([head, value]); }
+  const how = files.deliveryOf(source.name, head);
+  let sent = 0;
+  const body = new ReadableStream({
+    start(controller) { for (const chunk of held) { sent += chunk.length; controller.enqueue(chunk); } },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) return controller.close();
+      sent += value.length;
+      if (sent > DOWNLOAD_MAX) { controller.error(new Error("too_large")); await reader.cancel(); return; }
+      controller.enqueue(value);
+    },
+    cancel() { return reader.cancel(); },
+  });
+  const headers = { "Content-Type": how.contentType, "Content-Disposition": files.dispositionHeader(how.inline, source.name), "Cache-Control": "private, max-age=120",
+    "Content-Security-Policy": "default-src 'none'; sandbox", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Content-Type-Options": "nosniff" };
+  // No Content-Length is passed on: the answer from Chatwoot may be compressed and the Worker reads it decoded, so its length would not match what is sent.
+  return new Response(body, { headers });
+}
+
 const idPattern = /^[0-9]{1,12}$/;
 const requestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -402,18 +452,44 @@ async function topicsApi(request, url, env) {
     return new Response(JSON.stringify({ error: "sign_in_required" }), { status: 401, headers });
   };
   const readBody = async () => {
+    const type = request.headers.get("Content-Type") ?? "";
+    if (/^multipart\/form-data\s*;/i.test(type)) return readUpload(type);
     const body = await readLimited(request, 12000);
     if (body === null) return { error: result(413, { error: "request_too_large" }) };
-    try { const data = JSON.parse(body); return data && typeof data === "object" ? { data } : { error: result(400, { error: "invalid_request" }) }; }
+    try { const data = JSON.parse(body); return data && typeof data === "object" ? { data, uploads: [] } : { error: result(400, { error: "invalid_request" }) }; }
     catch { return { error: result(400, { error: "invalid_request" }) }; }
+  };
+  // A message with files: a form with requestId, message (and subject for a new topic) and up to five parts named "files".
+  // The body is read with a hard ceiling, so a big or endless upload is never held; the files are checked by their bytes in checkFiles.
+  const readUpload = async (type) => {
+    if (!attachmentsOn(env)) return { error: result(400, { error: "attachments_disabled" }) };
+    let raw = await readLimitedBytes(request, files.REQUEST_BYTES);
+    if (raw === null) return { error: result(413, { error: "request_too_large" }) };
+    let form;
+    try { form = await new Response(raw, { headers: { "Content-Type": type } }).formData(); } catch { return { error: result(400, { error: "invalid_request" }) }; }
+    raw = null; // the parsed parts hold the data now; the second copy is not kept while the files are read and passed on
+    const text = (name) => { const value = form.get(name); return value === null ? undefined : typeof value === "string" ? value : null; };
+    const data = { requestId: text("requestId"), message: text("message") ?? "", subject: text("subject") };
+    const parts = form.getAll("files");
+    // A text field of a form is not limited by the JSON ceiling, so it is limited here (the exact rules, 3000 and 120 characters, apply in the topic).
+    if ((data.message?.length ?? 0) > 12000 || (data.subject?.length ?? 0) > 1000) return { error: result(400, { error: "invalid_request" }) };
+    if (data.message === null || data.subject === null || parts.some((part) => typeof part === "string")) return { error: result(400, { error: "invalid_request" }) };
+    if (parts.length > files.LIMITS.files) return { error: result(400, { error: "too_many_files" }) };
+    // Sizes are known before the bytes are read: a file or a set that is too big is refused here, without a third copy in memory.
+    if (parts.some((part) => part.size > files.LIMITS.fileBytes)) return { error: result(413, { error: "file_too_large" }) };
+    if (parts.reduce((sum, part) => sum + part.size, 0) > files.LIMITS.totalBytes) return { error: result(413, { error: "files_too_large" }) };
+    const uploads = await Promise.all(parts.map(async (part) => ({ name: part.name, bytes: new Uint8Array(await part.arrayBuffer()) })));
+    return { data, uploads };
   };
   const failure = (error) => {
     const text = String(error?.message);
     if (text.includes("contact_gone")) return gone();
     if (text.includes("topic_not_found")) return result(404, { error: "topic_not_found" });
+    if (text.includes("rate_limited")) return result(429, { error: "rate_limited" });
     return result(502, { error: "topics_unavailable" });
   };
-  const status = (code) => ({ conflict: 409, unconfirmed: 503, too_many_open_topics: 429, rate_limited: 429 })[code] ?? 400;
+  const status = (code) => ({ conflict: 409, unconfirmed: 503, too_many_open_topics: 429, rate_limited: 429, file_too_large: 413, files_too_large: 413,
+    file_type_not_allowed: 415, file_content_mismatch: 415, attachment_rejected: 422, upload_limit: 429 })[code] ?? 400;
   try {
     // /api/support/topics
     if (route.length === 0) {
@@ -422,11 +498,11 @@ async function topicsApi(request, url, env) {
         if (tab === null || page === null) return result(400, { error: "invalid_query" });
         return result(200, await thread.listTopics(mapping, tab, page));
       }
-      const { data, error } = await readBody();
+      const { data, uploads, error } = await readBody();
       if (error) return error;
       if (typeof data.requestId !== "string" || !requestIdPattern.test(data.requestId)) return result(400, { error: "invalid_request_id" });
-      const created = await thread.createTopic(mapping, data.requestId.toLowerCase(), { subject: data.subject, message: data.message });
-      return created.error ? result(status(created.error), { error: created.error }) : result(created.repeated ? 200 : 201, { id: created.id });
+      const created = await thread.createTopic(mapping, data.requestId.toLowerCase(), { subject: data.subject, message: data.message }, uploads);
+      return created.error ? result(status(created.error), { error: created.error }) : result(created.repeated ? 200 : 201, created.filesFailed ? { id: created.id, filesFailed: true } : { id: created.id });
     }
     if (!idPattern.test(route[0])) return result(404, { error: "topic_not_found" });
     const id = Number(route[0]);
@@ -438,11 +514,16 @@ async function topicsApi(request, url, env) {
         if (before === null || after === null) return result(400, { error: "invalid_cursor" });
         return result(200, await thread.topicMessages(mapping, id, { before, after }));
       }
-      const { data, error } = await readBody();
+      const { data, uploads, error } = await readBody();
       if (error) return error;
       if (typeof data.requestId !== "string" || !requestIdPattern.test(data.requestId)) return result(400, { error: "invalid_request_id" });
-      const sent = await thread.replyTopic(mapping, id, data.requestId.toLowerCase(), data.message);
+      const sent = await thread.replyTopic(mapping, id, data.requestId.toLowerCase(), data.message, uploads);
       return sent.error ? result(status(sent.error), { error: sent.error }) : result(200, { accepted: true });
+    }
+    // /api/support/topics/{id}/messages/{messageId}/attachments/{attachmentId}: one file, after the owner check, through the Worker.
+    if (route.length === 5 && route[1] === "messages" && route[3] === "attachments" && !write) {
+      if (!idPattern.test(route[2]) || !idPattern.test(route[4])) return result(404, { error: "topic_not_found" });
+      return serveAttachment(await thread.attachmentSource(mapping, id, Number(route[2]), Number(route[4])), env);
     }
     // /api/support/topics/{id}/resolve and /reopen
     if (route.length === 2 && write && (route[1] === "resolve" || route[1] === "reopen")) {

@@ -4,8 +4,10 @@ export function createApi(base = "/api/support", authBase = "/api/auth") {
     let response;
     try {
       // A request that never answers must not leave the screen waiting for minutes: reads give up after 15 s, writes after 30 s.
-      response = await fetch(root + path, { method, cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(method === "GET" ? 15000 : 30000),
-        headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+      // A message with files is a form (the browser sets the boundary); a text is JSON. Files may take longer to send than a text.
+      const form = typeof FormData !== "undefined" && body instanceof FormData;
+      response = await fetch(root + path, { method, cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(method === "GET" ? 15000 : form ? 120000 : 30000),
+        headers: body === undefined || form ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) });
     } catch { return { status: 0, data: null }; }
     const isJson = response.headers.get("content-type")?.includes("json");
     const data = response.status === 204 || !isJson ? null : await response.json().catch(() => null);
@@ -22,6 +24,7 @@ export function createApi(base = "/api/support", authBase = "/api/auth") {
     reply: (id, input) => call("POST", `/topics/${id}/messages`, input),
     resolve: (id) => call("POST", `/topics/${id}/resolve`, {}),
     reopen: (id) => call("POST", `/topics/${id}/reopen`, {}),
+    attachmentUrl: (topicId, messageId, attachmentId) => `${base}/topics/${topicId}/messages/${messageId}/attachments/${attachmentId}`,
     logout: () => call("POST", "/logout", undefined, authBase),
     streamUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/stream`,
   };

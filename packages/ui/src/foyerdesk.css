@@ -194,3 +194,22 @@
 .fd-brand-link { display:inline-flex; border-radius:6px; line-height:0; } .fd-brand-link:focus-visible { outline:2px solid var(--fd-blue-dark); outline-offset:2px; }
 .fd-brandrow-card { justify-content:center; align-items:center; text-align:center; margin-bottom:6px; } .fd-brandrow-card .fd-mark { width:32px; height:32px; }
 .fd-brandrow-card .fd-brand { margin:0; }
+
+/* Attachments. The paperclip sits inside the reply box beside Send (Chatwoot widget ChatInputWrap: attach, emoji, send in one box); chosen files are chips above it;
+   a file in a message is a link or a thumbnail inside a bubble. */
+.fd-file-input { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; opacity:0; }
+.fd-attach { flex:none; width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:6px; background:transparent; color:var(--fd-muted); cursor:pointer; }
+.fd-attach:hover { background:var(--fd-hover); color:var(--fd-text); } .fd-attach:focus-visible { outline:2px solid var(--fd-blue); outline-offset:1px; }
+.fd-attach-row { display:flex; margin-top:8px; } .fd-attach-labelled { display:inline-flex; align-items:center; gap:6px; }
+.fd-chips { list-style:none; margin:0 0 8px; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
+.fd-file-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; box-sizing:border-box; padding:4px 4px 4px 8px; border:1px solid var(--fd-border); border-radius:8px; background:var(--fd-white); color:var(--fd-text); font-size:13px; line-height:16px; }
+.fd-file-chip .fd-icon { flex:none; color:var(--fd-muted); } .fd-file-chip .fd-file-name { min-width:0; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fd-file-chip .fd-file-size { flex:none; }
+.fd-chip-remove { flex:none; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border:0; border-radius:6px; background:transparent; color:var(--fd-muted); cursor:pointer; }
+.fd-chip-remove:hover { background:var(--fd-hover); color:var(--fd-text); } .fd-chip-remove:focus-visible { outline:2px solid var(--fd-blue); outline-offset:1px; }
+.fd-dragging { outline:2px dashed var(--fd-blue); outline-offset:-2px; border-radius:var(--fd-radius); }
+.fd-bubble-files { display:flex; flex-direction:column; gap:8px; white-space:normal; }
+.fd-file-link { display:flex; align-items:center; gap:8px; min-width:0; font-weight:500; text-decoration:none; }
+.fd-file-link .fd-file-name { min-width:0; overflow-wrap:anywhere; text-decoration:underline; } .fd-file-link .fd-file-size { flex:none; font-size:12px; font-weight:400; }
+.fd-mine .fd-file-link, .fd-mine .fd-file-link:hover { color:var(--fd-btn-text) !important; } .fd-theirs .fd-file-link, .fd-theirs .fd-file-link:hover { color:var(--fd-text) !important; }
+.fd-thumb-link { display:block; line-height:0; border-radius:12px; overflow:hidden; } .fd-thumb-link:focus-visible { outline:2px solid var(--fd-blue); outline-offset:2px; }
+.fd-thumb { display:block; max-width:100%; max-height:240px; width:auto; height:auto; border-radius:12px; object-fit:contain; }

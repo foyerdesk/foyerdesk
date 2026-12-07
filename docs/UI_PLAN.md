@@ -13,7 +13,7 @@ Every visual value is traced to a Chatwoot file in [UI_SOURCE_MAP.md](UI_SOURCE_
 | Bubbles (`message/bubbles/Base.vue`) | own (agent) = `solid-blue` + slate-12, other = `slate-4`, `rounded-xl` with the tail corner `rounded-sm`, activity = centred `alpha-1` pill, text-sm | roles swapped for the customer: customer's own messages on the right in `solid-blue`, support on the left in `slate-4` with avatar, status changes as centred pills (only resolved and reopened) |
 | Colours | Radix slate and blue, brand `#2781F6`, teal-9 for unread, ruby for errors, light and dark sets (`_next-colors.scss`) | the same values as CSS variables; dark follows the system |
 | Font | system stack, Inter optional | system stack |
-| Composer | one box, buttons inside (emoji, attach, send), Shift+Enter | one box, send inside, attach slot hidden until attachments are enabled |
+| Composer | one box, buttons inside (emoji, attach, send), Shift+Enter | one box, the paperclip and send inside; the paperclip appears only when the site switches files on |
 | Account block | bottom of the left sidebar, always visible | same, so Sign out never scrolls away; on a phone it sits at the bottom of the list screen |
 | Not taken | assignment, private notes, teams, labels, macros, copilot, contact attributes, previous conversations panel | none of these reach a customer |
 

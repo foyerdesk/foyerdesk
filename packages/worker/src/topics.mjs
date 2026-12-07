@@ -2,6 +2,8 @@
 // Every rule here is tied to a Chatwoot 4.20.1 fact proved by ../../../probes/probe_chatwoot.py or probe_list_limit.py.
 // One customer = one Chatwoot contact; one topic = one Chatwoot conversation in the site's web inbox.
 
+import { describe as describeAttachment } from "./attachments.mjs";
+
 export const SUBJECT_MIN = 3, SUBJECT_MAX = 120, MESSAGE_MAX = 3000;
 export const MAX_ACTIVE_TOPICS = 10;      // abuse guard: open + pending + snoozed topics per customer
 export const PAGE_SIZE = 25;              // POST /conversations/filter?page=N returns 25 per page, newest activity first (probe_list_limit.py). GET /contacts/{id}/conversations stops at 25 and has no paging, so it is NOT used for the list.
@@ -58,21 +60,32 @@ export const canOpenTopic = (conversations) => conversations.filter((c) => c.sta
 // The list the page shows: newest activity first, subject from custom_attributes, last visible text as preview, unread flag.
 // Activity messages (type 2) and private notes never reach the customer.
 // Chatwoot also stores forms and rating requests ("Please rate the conversation") as messages. The customer cannot answer those here, so they are not shown.
-export const showsToCustomer = (m) => !m.private && [0, 1, 3].includes(m.message_type) && typeof m.content === "string" &&
+// A message that carries only a file has no text; it is shown when it has an attachment.
+export const hasFiles = (m) => Array.isArray(m?.attachments) && m.attachments.length > 0;
+export const showsToCustomer = (m) => !m.private && [0, 1, 3].includes(m.message_type) && (typeof m.content === "string" || hasFiles(m)) &&
   (m.content_type === undefined || m.content_type === null || m.content_type === "text" || m.content_type === "incoming_email");
+// The one-line preview: the text, or for a message of files only the name of the first one.
+export const previewOf = (m) => {
+  const text = typeof m.content === "string" ? m.content.trim() : "";
+  if (text) return text.slice(0, 120);
+  const first = (m.attachments ?? []).find((a) => a && typeof a.data_url === "string");
+  return first ? ("\u{1F4CE} " + describeAttachment(first).name).slice(0, 120) : "";
+};
 
-export function topicSummary(conversation) {
+export function topicSummary(conversation, { attachments = true } = {}) {
   // The filter answer carries only the newest message of any kind, often a system line ("Assigned to ..."). Chatwoot also sends
   // last_non_activity_message (conversation.json.jbuilder), the newest real message; it is used first and passes the same
   // customer-visibility rule, so an internal note or a form can never become the preview.
-  const visible = [...(conversation.messages ?? []), conversation.last_non_activity_message].filter((m) => m && showsToCustomer(m));
-  const last = conversation.last_non_activity_message && showsToCustomer(conversation.last_non_activity_message) ? conversation.last_non_activity_message : visible.at(-1);
+  const strip = (m) => (m && !attachments ? { ...m, attachments: [] } : m); // with attachments switched off a message of files only does not exist for the customer
+  const visible = [...(conversation.messages ?? []), conversation.last_non_activity_message].map(strip).filter((m) => m && showsToCustomer(m));
+  const lastRaw = strip(conversation.last_non_activity_message);
+  const last = lastRaw && showsToCustomer(lastRaw) ? lastRaw : visible.at(-1);
   const subject = cleanText(conversation.custom_attributes?.subject) || `Topic #${conversation.id}`;
   const lastAt = conversation.last_activity_at ?? 0;
   const seen = conversation.contact_last_seen_at ?? 0;
   return {
     id: conversation.id, subject, status: statusLabel(conversation.status), tab: tabOf(conversation.status),
-    preview: last ? last.content.slice(0, 120) : "", at: lastAt,
+    preview: last ? previewOf(last) : "", at: lastAt,
     unread: Boolean(last && last.message_type !== 0 && lastAt > seen),
   };
 }
@@ -92,8 +105,8 @@ export const parsePage = (value) => (value === undefined || value === null || va
 export const parseTab = (value) => (value === undefined || value === "" || value === "all" ? "all" : value === "open" ? "open" : value === "resolved" ? "resolved" : null);
 
 // Chatwoot answers { payload: [...], meta: { all_count } } for the filter; the page shows "page X of Y" like a normal help desk.
-export function topicPage(response, mapping, page) {
-  const rows = (response?.payload ?? []).filter((c) => ownedTopic(c, mapping)).map(topicSummary).sort((a, b) => b.at - a.at);
+export function topicPage(response, mapping, page, options) {
+  const rows = (response?.payload ?? []).filter((c) => ownedTopic(c, mapping)).map((c) => topicSummary(c, options)).sort((a, b) => b.at - a.at);
   const total = Number.isSafeInteger(response?.meta?.all_count) ? response.meta.all_count : rows.length;
   return { topics: rows, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total };
 }

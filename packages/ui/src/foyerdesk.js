@@ -6,6 +6,7 @@ import { translator } from "./i18n/index.js";
 import { accentVars } from "./accent.js";
 import { createTheme } from "./theme.js";
 import { icon } from "./icons.js";
+import { createTray, attachmentEl } from "./files.js";
 
 const SAFETY_MS = 300_000;   // double-check with the live connection open
 const FALLBACK_MS = 20_000;  // checks without it, tab visible
@@ -224,6 +225,7 @@ export function mountFoyerdesk(root, options = {}) {
     if (res.status === 401) { if (!quiet) { s.access = "guest"; rememberTarget(); renderGuest(); } return; }
     if (res.status !== 200) { if (!quiet) { s.access = "unavailable"; renderPlain(t("unavailable"), "unavailable"); } return; }
     s.account = res.data?.account ?? {}; s.access = "signed-in"; s.signedIn = true;
+    s.limits = res.data?.attachments ?? null; // null: files are switched off on this site
     restoreTarget(); s.route = parseRoute();
     buildShell();
     openRoute(); // the page is usable at once; the side list fills in when it arrives and never rebuilds what the visitor is typing
@@ -435,22 +437,32 @@ export function mountFoyerdesk(root, options = {}) {
     const message = h("textarea", { id: "fd-message", name: "message", rows: "6", maxlength: "3000", required: true, placeholder: t("messagePlaceholder") });
     const error = h("p", { class: "fd-error", role: "alert", "data-testid": "form-error", hidden: true });
     const submit = h("button", { type: "submit", class: "fd-btn fd-primary", "data-testid": "create", text: t("create") });
+    const tray = s.limits ? createTray({ t, limits: s.limits, labelled: true }) : null;
     const form = h("form", { class: "fd-card fd-form", novalidate: true },
       h("label", { for: "fd-subject", text: t("subject") }), subject, h("p", { class: "fd-muted fd-small", text: t("subjectHint") }),
-      h("label", { for: "fd-message", text: t("message") }), message, error,
+      h("label", { for: "fd-message", text: t("message") }), message, tray?.list, tray?.error, tray ? h("div", { class: "fd-attach-row" }, tray.button, tray.input) : null, error,
       h("div", { class: "fd-actions" }, h("a", { class: "fd-btn fd-ghost", href: backHref(), text: t("back") }), submit));
+    if (tray) { tray.bindDrop(form); tray.bindPaste(message); }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = message.value.trim(), title = subject.value.trim();
       if (!text) { error.hidden = false; error.textContent = t("err_message_required"); return; }
       // The same text keeps the same request id, so a retry after a lost answer cannot open a second topic.
-      if (!s.newDraft || s.newDraft.message !== text || s.newDraft.subject !== title) s.newDraft = { requestId: newRequestId(), subject: title, message: text };
+      const sig = tray ? tray.signature() : "";
+      if (!s.newDraft || s.newDraft.message !== text || s.newDraft.subject !== title || s.newDraft.sig !== sig) s.newDraft = { requestId: newRequestId(), subject: title, message: text, sig };
       submit.disabled = true; submit.textContent = t("creating"); error.hidden = true;
       const mine = s.epoch;
-      const res = await api.createTopic({ requestId: s.newDraft.requestId, ...(title ? { subject: title } : {}), message: text });
+      const chosen = tray ? tray.files : [];
+      let body = { requestId: s.newDraft.requestId, ...(title ? { subject: title } : {}), message: text };
+      if (chosen.length) { body = new FormData(); body.set("requestId", s.newDraft.requestId); if (title) body.set("subject", title); body.set("message", text); for (const file of chosen) body.append("files", file, file.name); }
+      const res = await api.createTopic(body);
       if (mine !== s.epoch) return;
       if (res.status === 401) return endSession("expired");
-      if ((res.status === 200 || res.status === 201) && res.data?.id) { s.newDraft = null; saveDraft("new", {}); refreshLists(); location.hash = `#/topic/${res.data.id}`; return; }
+      if ((res.status === 200 || res.status === 201) && res.data?.id) {
+        s.newDraft = null; saveDraft("new", {}); refreshLists();
+        s.flash = res.data.filesFailed ? "filesNotSent" : null; // the topic exists but its files did not arrive: the topic page says so
+        location.hash = `#/topic/${res.data.id}`; return;
+      }
       submit.disabled = false; submit.textContent = t("create");
       error.hidden = false; error.textContent = errorText(res);
       if (res.data?.error === "conflict") s.newDraft = null;
@@ -487,10 +499,12 @@ export function mountFoyerdesk(root, options = {}) {
     const status = h("p", { class: "fd-muted fd-small", role: "status", "data-testid": "sent", hidden: true });
     const hint = h("p", { class: "fd-muted fd-small", "data-testid": "composer-hint", id: "fd-reply-hint", hidden: true });
     box.setAttribute("aria-describedby", "fd-reply-hint");
-    const composeBox = h("div", { class: "fd-compose-box", "data-testid": "compose-box" }, box, send);
+    const tray = s.limits ? createTray({ t, limits: s.limits, onChange: () => { status.hidden = true; } }) : null;
+    const composeBox = h("div", { class: "fd-compose-box", "data-testid": "compose-box" }, box, tray?.button, send);
     const grow = () => { box.style.height = "auto"; box.style.height = Math.min(240, Math.max(32, box.scrollHeight)) + "px"; };
     box.addEventListener("input", grow);
-    const composer = h("form", { class: "fd-composer", novalidate: true }, composeBox, hint, status);
+    const composer = h("form", { class: "fd-composer", novalidate: true }, tray?.list, tray?.error, composeBox, tray?.input, hint, status);
+    if (tray) { tray.bindDrop(composer); tray.bindPaste(box); }
     Object.assign(view, { title, badgeSlot, actionSlot, notice, list, olderSlot, scroller, jump, box, send, status, composer, hint });
     clear(main).append(h("div", { class: "fd-topic" },
       h("div", { class: "fd-topic-head" }, (() => { // chevron-left-outline from Chatwoot's FluentIcon set; the word stays for screen readers
@@ -507,11 +521,15 @@ export function mountFoyerdesk(root, options = {}) {
     composer.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = box.value.trim();
-      if (!text || view.sending) return; // a second Ctrl+Enter while sending must not send again
-      if (!s.replyDraft || s.replyDraft.message !== text) s.replyDraft = { requestId: newRequestId(), message: text };
+      const chosen = tray ? tray.files : [];
+      if ((!text && !chosen.length) || view.sending) return; // a second Ctrl+Enter while sending must not send again
+      const sig = text + "\u0000" + (tray ? tray.signature() : ""); // the same text and files keep the same request id, so a retry after a lost answer is not written twice
+      if (!s.replyDraft || s.replyDraft.sig !== sig) s.replyDraft = { requestId: newRequestId(), sig };
       view.sending = true; send.disabled = true; sendLabel.textContent = t("sending"); notice.hidden = true;
       const mine = s.epoch;
-      const res = await api.reply(id, { requestId: s.replyDraft.requestId, message: text });
+      let body = { requestId: s.replyDraft.requestId, message: text };
+      if (chosen.length) { body = new FormData(); body.set("requestId", s.replyDraft.requestId); body.set("message", text); for (const file of chosen) body.append("files", file, file.name); }
+      const res = await api.reply(id, body);
       if (mine !== s.epoch || s.view !== view) return;
       view.sending = false; send.disabled = false; sendLabel.textContent = t("send");
       if (res.status === 401) return endSession("expired");
@@ -519,11 +537,14 @@ export function mountFoyerdesk(root, options = {}) {
       if (res.status === 200) {
         s.replyDraft = null;
         // Only what was sent is removed: words typed while the answer was on its way stay.
-        if (box.value.trim() === text) { box.value = ""; grow(); saveDraft("reply-" + id, {}); } else saveDraft("reply-" + id, { message: box.value }); status.hidden = false; status.textContent = t("sent"); await pullTopic(view, true); loadRecent(); return; }
+        if (box.value.trim() === text) { box.value = ""; grow(); saveDraft("reply-" + id, {}); } else saveDraft("reply-" + id, { message: box.value });
+        if (tray && tray.signature() === sig.split("\u0000")[1]) tray.clear(); // the files that went are removed, files added meanwhile stay
+        status.hidden = false; status.textContent = t("sent"); await pullTopic(view, true); loadRecent(); return; }
       notice.hidden = false; notice.textContent = errorText(res);
     });
     box.addEventListener("input", () => { status.hidden = true; });
     box.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") composer.requestSubmit(); });
+    if (s.flash) { status.hidden = false; status.textContent = t(s.flash); s.flash = null; } // e.g. the topic was created but its files were not
     loadTopic(view);
   }
 
@@ -564,10 +585,14 @@ export function mountFoyerdesk(root, options = {}) {
       const follows = !!prev && !newDay && (prev.direction === "visitor") === mine;
       const last = !(next && (next.direction === "visitor") === mine && (!Number.isFinite(next.at) || day(next) === day(m)));
       const name = mine ? t("you") : m.author ? t("teamNamed", { name: m.author }) : t("team");
-      const bubble = h("p", { class: "fd-bubble" }, h("span", { class: "fd-bubble-text", text: m.text }), Number.isFinite(m.at) ? h("time", { class: "fd-bubble-time", datetime: new Date(m.at * 1000).toISOString(), text: clock(m.at) }) : null);
+      const time = Number.isFinite(m.at) ? h("time", { class: "fd-bubble-time", datetime: new Date(m.at * 1000).toISOString(), text: clock(m.at) }) : null;
+      // Files first, then the text; a message of files only carries the time itself. Older Workers send no attachments field.
+      const attached = (Array.isArray(m.attachments) ? m.attachments : []).map((attachment) => attachmentEl({ t, url: api.attachmentUrl(view.id, m.id, attachment.id), attachment }));
+      const bubble = m.text || !attached.length ? h("p", { class: "fd-bubble" }, h("span", { class: "fd-bubble-text", text: m.text }), time) : null;
+      const filesBubble = attached.length ? h("div", { class: "fd-bubble fd-bubble-files", "data-testid": "attachments" }, attached, bubble ? null : time) : null;
       const column = h("div", { class: "fd-msg-col" },
         mine || follows ? h("span", { class: "fd-sr", text: name + ": " }) : h("span", { class: "fd-sender", text: name }),
-        bubble);
+        filesBubble, bubble);
       view.list.append(h("li", { class: "fd-msg " + (mine ? "fd-mine" : "fd-theirs") + (follows ? " fd-follow" : " fd-first") + (last ? " fd-last" : ""), "data-testid": "message" },
         mine ? null : h("span", { class: "fd-msg-avatar fd-av-" + avatarIndex(name), "aria-hidden": "true", ...(last ? {} : { style: "visibility:hidden" }), text: initials(m.author || name) }),
         column));

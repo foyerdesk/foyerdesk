@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased - attachments (2026-12-07)
+Files in messages (off unless `ATTACHMENTS=1`): up to 5 files, 10 MB each, 20 MB together, an hourly budget; the type is decided by the bytes of the file; download only through the Worker after the owner check; files from the team are never shown as pictures unless they are; a topic with files, the second message, retries without duplicates. Paperclip, chips, paste of a screenshot and drag and drop on the page. See `docs/attachments.md`. Found by the probe against a real Chatwoot: its file address names the old public domain, so the Worker fetches a signed file path from the configured Chatwoot.
+
 ## Unreleased - dashboard parity (2026-12-07)
 - Dark theme follows the system by default and can be chosen in the menu (Light, Dark, System), as in the Chatwoot dashboard; `theme` and `iconUrl` options.
 - The person's block is a button with a menu above it (Appearance, Back to site, Sign out), the pattern of Chatwoot's SidebarProfileMenu; keyboard and screen reader support.
