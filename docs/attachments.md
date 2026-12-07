@@ -78,6 +78,8 @@ node scripts/prune-resolved.mjs --url https://support.example.com --account 1 --
 
 Only a conversation of the given inbox, with status resolved, idle longer than the window and **without the label `keep`** is chosen (give a conversation that label in Chatwoot to protect it; `--keep-label` changes the name). At most `--max` (default 200) per run, a quarter of a second between deletions. The window cannot be under 1 month. A customer who writes into a resolved conversation reopens it, which also restarts its idle time. Deleted conversations cannot be restored: tell customers in your privacy notice how long conversations are kept. Tests: `packages/worker/test/prune.test.mjs`.
 
+**Decision (site owner, 2026-12-07): resolved conversations are kept 12 months after their last activity.** Text for the privacy notice: "Support conversations and the files attached to them are kept for 12 months after the last message in a closed conversation, then deleted. You can ask us to delete them earlier." The script's default window is already 12 months; the schedule is not set up yet.
+
 Still recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) run the script on a schedule once the period is agreed (cron on a server that can reach Chatwoot); (3) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
 
 ## Not done
