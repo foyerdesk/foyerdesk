@@ -276,8 +276,17 @@ function runtime(clockOffset = 0) {
 }
 
 let worker = runtime();
-function call(path, options = {}) {
-  return worker.dispatchFetch(site + path, { redirect: "manual", ...options });
+// A Worker that refuses a request before reading its body (foreign origin, no session, too big) may close the connection while the test client is still writing; the client then
+// sees EPIPE instead of the answer. That race is the test client's, not the Worker's: nothing was read or written, so the request is sent again (a stream body cannot be, so it is not).
+async function call(path, options = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await worker.dispatchFetch(site + path, { redirect: "manual", ...options }); }
+    catch (error) {
+      const reset = /fetch failed/.test(String(error)) && ["EPIPE", "ECONNRESET"].includes(error?.cause?.code);
+      if (!reset || attempt >= 8 || options.body instanceof ReadableStream) throw error;
+      await new Promise((done) => setTimeout(done, 40 * attempt));
+    }
+  }
 }
 async function login(country, src) {
   const start = await call("/api/auth/login" + (src !== undefined ? "?src=" + encodeURIComponent(src) : ""));
