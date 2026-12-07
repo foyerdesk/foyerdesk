@@ -36,6 +36,7 @@ let topicMode = false;
 const topicRows = []; // emulated Chatwoot conversations for the topic tests
 let topicFault = "none";
 let topicClock = 1795500000;
+let surveyPatches = 0;
 const threads = new Map();
 // Files (attachments): the simulated Chatwoot stores the bytes of what it receives and serves them the way Active Storage does (a redirect, then the file).
 const blobs = new Map();            // url path -> { bytes, type }
@@ -94,10 +95,17 @@ async function upstream(request) {
     seenCalls.push(url.pathname);
     return new Response(null, { status: 200 });
   }
+  if (url.pathname.startsWith("/public/api/v1/csat_survey/")) { // Chatwoot's public survey: addressed by the conversation uuid, no token
+    assert.equal(request.headers.get("api_access_token"), null, "the Chatwoot token must never be sent to the public survey address");
+    const row = topicRows.find((r) => r.uuid && url.pathname === "/public/api/v1/csat_survey/" + r.uuid);
+    if (!row || !row.survey) return new Response(null, { status: 404 });
+    if (request.method === "PATCH") { surveyPatches += 1; row.survey.csat_survey_response = (await request.json()).message.submitted_values.csat_survey_response; }
+    return Response.json({ id: row.survey.id, csat_survey_response: row.survey.csat_survey_response, created_at: row.survey.created_at });
+  }
   assert.equal(request.headers.get("api_access_token"), "synthetic-chatwoot-token");
   const path = url.pathname.replace("/api/v1/accounts/1", "");
   if (topicMode && path.startsWith("/conversations")) {
-    const detail = (row) => ({ id: row.id, status: row.status, inbox_id: row.inbox_id, contact_id: row.contactId, meta: { sender: { id: row.contactId } },
+    const detail = (row) => ({ id: row.id, uuid: row.uuid, status: row.status, inbox_id: row.inbox_id, contact_id: row.contactId, meta: { sender: { id: row.contactId } },
       custom_attributes: row.custom_attributes, last_activity_at: row.last_activity_at, contact_last_seen_at: 0,
       messages: row.messages.filter((m) => m.message_type !== 2).slice(-1) });
     const touch = (row) => { row.last_activity_at = ++topicClock; };
@@ -794,6 +802,28 @@ try {
   await post(topicA, `/${mine}/resolve`, {});
   assert.equal((await post(topicA, "", { requestId: randomUUID(), message: "Room again after closing one" })).status, 201);
   checks.push("Ten unresolved topics is the limit per customer; closing one makes room; the limit is per customer");
+  // Satisfaction rating: Chatwoot adds the survey itself; the Worker reads and answers it at the public address, with the conversation uuid kept on the server.
+  const rated = topicRows.findLast((r) => r.contactId === contactB && r.id < 9000);
+  assert.equal((await post(topicB, `/${rated.id}/rating`, { rating: 5 })).status, 409); // an open topic has no survey
+  await post(topicB, `/${rated.id}/resolve`, {});
+  assert.equal((await post(topicB, `/${rated.id}/rating`, { rating: 5 })).status, 409); // closed, but Chatwoot sent no survey (inbox switch off)
+  rated.uuid = "0b2f6c1e-5d4a-4c0e-9b1a-3f7e8d9c1a2b"; rated.survey = { id: 77, created_at: new Date().toISOString(), csat_survey_response: null };
+  const asked = (await asJson(await api(topicB, `/${rated.id}/messages`))).body;
+  assert.deepEqual(asked.topic.rating, { value: null, feedback: "", locked: false });
+  assert.equal(JSON.stringify(asked).includes(rated.uuid), false, "the conversation uuid must not reach the browser");
+  for (const bad of [{ rating: 0 }, { rating: 6 }, { rating: "5" }, { rating: 3.5 }, {}, { rating: 3, feedback: "x".repeat(501) }]) assert.equal((await post(topicB, `/${rated.id}/rating`, bad)).status, 400);
+  assert.equal(surveyPatches, 0);
+  const answered = await asJson(await post(topicB, `/${rated.id}/rating`, { rating: 4, feedback: "Fast and kind" }));
+  assert.deepEqual([answered.status, answered.body.rating.value, surveyPatches], [200, 4, 1]);
+  assert.deepEqual(rated.survey.csat_survey_response, { rating: 4, feedback_message: "Fast and kind" });
+  assert.deepEqual((await asJson(await api(topicB, `/${rated.id}/messages`))).body.topic.rating, { value: 4, feedback: "Fast and kind", locked: false });
+  assert.equal((await post(topicA, `/${rated.id}/rating`, { rating: 1 })).status, 404); // another customer's topic
+  assert.equal(rated.survey.csat_survey_response.rating, 4);
+  rated.survey.created_at = new Date(Date.now() - 20 * 86400000).toISOString();
+  assert.equal((await asJson(await post(topicB, `/${rated.id}/rating`, { rating: 1 }))).body.error, "rating_locked");
+  assert.equal(rated.survey.csat_survey_response.rating, 4);
+  assert.equal((await post(topicB, `/${rated.id}/reopen`, {})).status, 200); // the later paging check counts this customer's open topics
+  checks.push("A customer rates only their own closed topic (1 to 5 and a comment) through Chatwoot's public survey; no survey, a bad value, another customer or a locked answer changes nothing; the uuid never reaches the browser");
   for (let i = 0; i < 30; i += 1) topicRows.push({ id: 9000 + i, contactId: contactB, inbox_id: 4, status: "open", custom_attributes: { subject: `Bulk ${i}` }, messages: [{ id: 1, message_type: 0, content: "x", private: false }], last_activity_at: ++topicClock });
   const p1 = (await asJson(await api(topicB, "?tab=open&page=1"))).body, p2 = (await asJson(await api(topicB, "?tab=open&page=2"))).body;
   assert.deepEqual([p1.topics.length, p2.topics.length, p1.pages, p1.total], [25, 6, 2, 31]);

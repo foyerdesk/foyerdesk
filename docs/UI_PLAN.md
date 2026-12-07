@@ -66,10 +66,16 @@ Countermeasures: `layout.spec.mjs` checks geometry (200 / 340 / rest, account bl
 
 ## Gaps against the Chatwoot dashboard, status 2026-12-07
 Done: application frame, colours, accent, avatar colours, composer, tabs, topic header, dark theme that follows the system with a choice in the menu, profile menu, tab icon, long brand names.
-Open (checked against `foyerdesk-references/chatwoot-v4.20.1`, none started): keyboard shortcuts dialog (`SidebarProfileMenu` item), collapsible sidebar (`isCollapsed`), unread count in the tab title is done but not in the favicon, right-to-left languages, more interface languages than English, attachments, CSAT.
+Open (checked against `foyerdesk-references/chatwoot-v4.20.1`, none started): keyboard shortcuts dialog (`SidebarProfileMenu` item), collapsible sidebar (`isCollapsed`), unread count in the tab title is done but not in the favicon, right-to-left languages, more interface languages than English, ~~attachments~~ (done), ~~CSAT~~ (done 2026-12-07).
 
 ## Connection notice and languages (2026-12-07)
 
 Chatwoot's dashboard shows a banner when the network or the live connection drops (`components/NetworkNotification.vue`: Offline with a Refresh button, Reconnecting…, Reconnected for 2 s, and `BaseActionCableConnector` retries without limit). The portal does the same: a notice at the top ("Offline" from the browser's `offline` event, "Reconnecting…" when the live connection (WebSocket) closes, "Reconnected" for 2 s), and the live connection is retried for as long as the person is signed in (wait grows to a minute; `online` retries at once). While it is down the portal checks for news every 20 s, as before. Tests: `test/network.spec.mjs`.
 
 Languages: `en` and `ru`. `lang: "auto"` picks the saved choice, then the browser's languages, then English; the account menu has Language (Browser language, English, Русский). A fixed `lang` has no choice. Tests: `test/language.spec.mjs`, key parity in `test/i18n.test.mjs`.
+
+## Satisfaction rating (2026-12-07)
+Source: `survey/components/Rating.vue` and `CsatSurveyService` of Chatwoot 4.20.1. Chatwoot adds the "please rate" message by itself when the inbox has the survey on; the page does not send it.
+- Worker: `ratingOf` reads `GET /public/api/v1/csat_survey/{uuid}` for a resolved topic and adds `topic.rating = { value, feedback, locked }` to the messages answer (nothing when there is no survey). `POST /api/support/topics/{id}/rating` (`{ rating: 1..5, feedback }`, same Origin rule, owner check, write limit) answers it with `PATCH`. The uuid never leaves the Worker. Errors: `invalid_rating` and `feedback_too_long` 400, `rating_unavailable` and `rating_locked` 409.
+- Page: a card above the composer under a closed topic: five stars, an optional comment of up to 500 characters, Send. An earlier answer is shown and may be changed until Chatwoot locks it (14 calendar days); a locked unanswered survey shows nothing. The card is rebuilt only when the answer changes, so typing is never lost. English and Russian.
+- Tests: Worker unit (`ratingState`, `validateRating`), acceptance (ownership, bad values, lock, uuid not exposed, token never sent to the public address), UI `rating.spec.mjs` (18, with axe in light and dark).

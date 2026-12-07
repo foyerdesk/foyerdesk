@@ -135,3 +135,24 @@ test("preview: an internal note or a form is never used as the preview, not even
   ], meta: { all_count: 2 } }, mapping, 1);
   assert.deepEqual(page.topics.map((x) => x.preview), ["", ""]);
 });
+
+test("rating: the public survey answer becomes stars, comment and a lock; no survey, no card", () => {
+  const day = 86400000, now = Date.parse("2026-12-20T12:00:00Z");
+  const survey = (over = {}) => ({ id: 9, created_at: "2026-12-10T08:00:00.000Z", csat_survey_response: null, ...over });
+  assert.deepEqual(t.ratingState(survey(), now), { value: null, feedback: "", locked: false });
+  assert.deepEqual(t.ratingState(survey({ csat_survey_response: { rating: 4, feedback_message: " Quick \u0000 help " } }), now), { value: 4, feedback: "Quick  help", locked: false });
+  assert.equal(t.ratingState(survey({ created_at: "2026-12-05T23:00:00Z" }), now).locked, true);   // 15 calendar days
+  assert.equal(t.ratingState(survey({ created_at: "2026-12-06T23:00:00Z" }), now).locked, false);  // 14 calendar days: Chatwoot still accepts
+  assert.equal(t.ratingState(survey({ csat_survey_response: { rating: 9 } }), now).value, null);   // out of range is not an answer
+  for (const bad of [null, undefined, "x", [], {}, { id: "9" }]) assert.equal(t.ratingState(bad, now), null);
+  assert.ok(now > day);
+});
+
+test("rating: only whole stars 1 to 5 and a bounded comment are accepted", () => {
+  assert.deepEqual(t.validateRating({ rating: 5, feedback: "  Thanks " }), { rating: 5, feedback: "Thanks" });
+  assert.deepEqual(t.validateRating({ rating: 1 }), { rating: 1, feedback: "" });
+  for (const rating of [0, 6, 3.5, "4", null, undefined, NaN]) assert.equal(t.validateRating({ rating }).error, "invalid_rating");
+  assert.equal(t.validateRating({ rating: 3, feedback: 7 }).error, "invalid_rating");
+  assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(501) }).error, "feedback_too_long");
+  assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(500) }).rating, 3);
+});

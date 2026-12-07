@@ -24,6 +24,7 @@ export function createApi(base = "/api/support", authBase = "/api/auth") {
     reply: (id, input) => call("POST", `/topics/${id}/messages`, input),
     resolve: (id) => call("POST", `/topics/${id}/resolve`, {}),
     reopen: (id) => call("POST", `/topics/${id}/reopen`, {}),
+    rate: (id, input) => call("POST", `/topics/${id}/rating`, input),
     attachmentUrl: (topicId, messageId, attachmentId) => `${base}/topics/${topicId}/messages/${messageId}/attachments/${attachmentId}`,
     logout: () => call("POST", "/logout", undefined, authBase),
     streamUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/stream`,

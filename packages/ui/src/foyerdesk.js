@@ -516,14 +516,15 @@ export function mountFoyerdesk(root, options = {}) {
     box.addEventListener("input", grow);
     const composer = h("form", { class: "fd-composer", novalidate: true }, tray?.list, tray?.error, composeBox, tray?.input, hint, status);
     if (tray) { tray.bindDrop(composer); tray.bindPaste(box); }
-    Object.assign(view, { title, badgeSlot, actionSlot, notice, list, olderSlot, scroller, jump, box, send, status, composer, hint });
+    const ratingSlot = h("section", { class: "fd-rating", "data-testid": "rating", hidden: true, "aria-label": t("ratePrompt") });
+    Object.assign(view, { ratingSlot, title, badgeSlot, actionSlot, notice, list, olderSlot, scroller, jump, box, send, status, composer, hint });
     clear(main).append(h("div", { class: "fd-topic" },
       h("div", { class: "fd-topic-head" }, (() => { // chevron-left-outline from Chatwoot's FluentIcon set; the word stays for screen readers
         const ns = "http://www.w3.org/2000/svg"; const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "24"); svg.setAttribute("height", "24"); svg.setAttribute("aria-hidden", "true");
         const p = document.createElementNS(ns, "path"); p.setAttribute("fill", "currentColor"); p.setAttribute("d", "M15.53 4.22a.75.75 0 0 1 0 1.06L8.81 12l6.72 6.72a.75.75 0 1 1-1.06 1.06l-7.25-7.25a.75.75 0 0 1 0-1.06l7.25-7.25a.75.75 0 0 1 1.06 0Z"); svg.append(p);
         return h("a", { class: "fd-back", href: backHref() }, svg, h("span", { class: "fd-sr", text: t("back") }));
       })(), title, badgeSlot, actionSlot),
-      notice, h("div", { class: "fd-thread-wrap" }, scroller, jump), composer));
+      notice, h("div", { class: "fd-thread-wrap" }, scroller, jump), ratingSlot, composer));
     requestAnimationFrame(grow); // a kept draft may be several lines
     scroller.addEventListener("scroll", () => {
       view.atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
@@ -577,7 +578,41 @@ export function mountFoyerdesk(root, options = {}) {
       const acts = data.topic.actions ?? [];
       const act = acts.includes("resolve") ? "resolve" : acts.includes("reopen") ? "reopen" : null;
       if (act) view.actionSlot.append(h("button", { type: "button", class: "fd-btn fd-ghost", "data-testid": act, text: t(act), onclick: () => changeStatus(view, act) }));
+      renderRating(view);
     }
+  }
+
+  // The satisfaction question of a closed topic (Chatwoot sends it itself when the inbox has it on). Stars 1 to 5 and an optional comment; the answer can be changed until Chatwoot locks it.
+  // The card is only rebuilt when the answer changes, so a comment being typed is not lost when the page refreshes.
+  function renderRating(view) {
+    const topic = view.topic, rating = topic?.rating, box = view.ratingSlot;
+    const shown = rating && (rating.value || !rating.locked) && String(topic.status).toLowerCase() === "resolved";
+    const key = shown ? JSON.stringify(rating) : "";
+    if (!shown) { box.hidden = true; view.ratingKey = ""; clear(box); return; }
+    if (view.ratingKey === key && !box.hidden) return;
+    view.ratingKey = key; box.hidden = false; clear(box);
+    let chosen = rating.value ?? 0;
+    const stars = [];
+    const paint = () => stars.forEach((b, i) => { const on = i < chosen; b.setAttribute("aria-pressed", String(i + 1 === chosen)); b.classList.toggle("fd-on", on); b.firstChild.setAttribute("fill", on ? "currentColor" : "none"); });
+    for (let n = 1; n <= 5; n += 1) {
+      const b = h("button", { type: "button", class: "fd-star", "data-testid": "star-" + n, "aria-label": t("rateStar", { n }), disabled: rating.locked || undefined, onclick: () => { chosen = n; paint(); send.disabled = false; } }, icon("star", 24));
+      stars.push(b);
+    }
+    const comment = h("textarea", { rows: "2", maxlength: "500", "data-testid": "rating-comment", "aria-label": t("rateComment"), placeholder: t("rateComment"), disabled: rating.locked || undefined });
+    comment.value = rating.feedback ?? "";
+    const msg = h("p", { class: "fd-muted fd-small", role: "status", "data-testid": "rating-status", text: rating.value ? t("rateThanks") + (rating.locked ? "" : " " + t("rateChangeHint")) : "" });
+    const send = h("button", { type: "button", class: "fd-btn fd-primary", "data-testid": "rating-send", text: t("rateSend"), disabled: true, onclick: async () => {
+      const mine = s.epoch; send.disabled = true; send.textContent = t("rateSending");
+      const res = await api.rate(view.id, { rating: chosen, feedback: comment.value.trim() });
+      if (mine !== s.epoch || s.view !== view) return;
+      if (res.status === 401) return endSession("expired");
+      send.textContent = t("rateSend");
+      if (res.status === 200 && res.data?.rating) { view.topic = { ...view.topic, rating: res.data.rating }; view.ratingKey = ""; renderRating(view); return; }
+      send.disabled = false; msg.className = "fd-error fd-small"; msg.textContent = res.status === 404 ? t("topicNotFound") : errorText(res);
+    } });
+    send.disabled = true;
+    box.append(h("p", { class: "fd-rating-title", text: t("ratePrompt") }), h("div", { class: "fd-stars", role: "group", "aria-label": t("ratePrompt") }, stars), comment, rating.locked ? null : h("div", { class: "fd-actions" }, send), msg);
+    paint();
   }
 
   function renderMessages(view, keepFrom) {

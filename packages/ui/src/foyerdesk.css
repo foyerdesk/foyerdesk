@@ -220,3 +220,13 @@
 .fd-net-offline { background:#b42318; } .fd-net-reconnecting { background:#b54708; } .fd-net-reconnected { background:#067647; }
 .fd-net-btn { border:1px solid rgba(255,255,255,.7); border-radius:6px; background:transparent; color:#fff; font:inherit; padding:2px 10px; cursor:pointer; }
 .fd-net-btn:hover, .fd-net-btn:focus-visible { background:rgba(255,255,255,.18); outline:none; }
+
+/* Satisfaction rating of a closed topic: stars as in the dashboard's survey, a small card above the composer */
+.fd-rating { flex:none; margin:8px 16px 0; padding:12px 14px; border:1px solid var(--fd-border); border-radius:var(--fd-radius); background:var(--fd-white); display:flex; flex-direction:column; gap:8px; } .fd-rating[hidden] { display:none; }
+.fd-rating-title { font-weight:600; }
+.fd-stars { display:flex; gap:4px; }
+.fd-star { width:36px; height:36px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:8px; background:transparent; color:var(--fd-muted); cursor:pointer; }
+.fd-star:hover:not(:disabled), .fd-star:focus-visible { background:var(--fd-hover); outline:2px solid var(--fd-blue); outline-offset:1px; }
+.fd-star.fd-on { color:#f5a623; } .fd-star:disabled { cursor:default; }
+.fd-rating textarea { width:100%; font:inherit; color:inherit; resize:vertical; border:1px solid var(--fd-border); border-radius:var(--fd-radius); padding:8px 10px; background:var(--fd-white); }
+.fd-rating .fd-actions { justify-content:flex-end; margin-top:0; }

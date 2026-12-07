@@ -124,3 +124,24 @@ export function createDecision(ledger, requestId, digest) {
 // is per contact, so another customer can never receive it.
 export const pushMessage = (conversationId) => `changed:${conversationId}`;
 export const parsePush = (data) => { const m = /^changed(?::([0-9]{1,12}))?$/.exec(String(data)); return m ? { conversationId: m[1] ? Number(m[1]) : null } : null; };
+
+// ---- Satisfaction rating (CSAT) ----
+// Chatwoot locks an answer 14 days after the survey message was created (Public::Api::V1::CsatSurveyController#check_csat_locked, compared by calendar day).
+export const RATING_LOCK_DAYS = 14;
+export const FEEDBACK_MAX = 500;
+// The public survey answer -> what the page needs: the stars chosen so far, the comment, and whether the answer can still change.
+export function ratingState(survey, now) {
+  if (!survey || typeof survey !== "object" || !Number.isSafeInteger(survey.id)) return null;
+  const answer = survey.csat_survey_response;
+  const value = Number.isInteger(answer?.rating) && answer.rating >= 1 && answer.rating <= 5 ? answer.rating : null;
+  const created = Date.parse(survey.created_at);
+  const days = Number.isFinite(created) ? Math.floor(now / 86400000) - Math.floor(created / 86400000) : 0;
+  return { value, feedback: value ? cleanText(answer.feedback_message ?? "").slice(0, FEEDBACK_MAX) : "", locked: days > RATING_LOCK_DAYS };
+}
+export function validateRating(input) {
+  if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) return { error: "invalid_rating" };
+  if (input.feedback !== undefined && input.feedback !== null && typeof input.feedback !== "string") return { error: "invalid_rating" };
+  const feedback = cleanText(input.feedback ?? "");
+  if (feedback.length > FEEDBACK_MAX) return { error: "feedback_too_long" };
+  return { rating: input.rating, feedback };
+}

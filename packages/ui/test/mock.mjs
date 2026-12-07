@@ -35,7 +35,7 @@ export async function mockApi(page, { signedIn = true, topics = [row(1)], messag
       if (form?.files.length && st.filesFault !== "create") st.messages[id].push({ ...msg(2, "visitor", ""), attachments: attachmentsOf(form.files, 1) });
       return route.fulfill({ status: 201, json: st.filesFault === "create" ? { id, filesFailed: true } : { id } });
     }
-    const m = /^\/topics\/(\d+)\/(messages|resolve|reopen)$/.exec(path);
+    const m = /^\/topics\/(\d+)\/(messages|resolve|reopen|rating)$/.exec(path);
     if (m) {
       const id = Number(m[1]), topic = find(id);
       if (!topic) return route.fulfill({ status: 404, json: { error: "topic_not_found" } });
@@ -45,7 +45,7 @@ export async function mockApi(page, { signedIn = true, topics = [row(1)], messag
         let out = list;
         if (after) out = list.filter((x) => x.id > Number(after)); else if (before) out = list.filter((x) => x.id < Number(before)).slice(-20); else out = list.slice(-20);
         if (st.seenOnOpen && !after) topic.unread = false;
-        return route.fulfill({ json: { messages: out, hasMore: !after && (before ? list.filter((x) => x.id < Number(before)).length > 20 : list.length > 20), topic: { id, subject: topic.subject, status: topic.status, actions: actions() } } });
+        return route.fulfill({ json: { messages: out, hasMore: !after && (before ? list.filter((x) => x.id < Number(before)).length > 20 : list.length > 20), topic: { id, subject: topic.subject, status: topic.status, actions: actions(), ...(topic.rating && topic.status === "Resolved" ? { rating: topic.rating } : {}) } } });
       }
       if (m[2] === "messages") {
         const form = await formOf(req); const b = form ? form.fields : req.postDataJSON(); st.posts.push({ path, body: b, files: form?.files });
@@ -53,6 +53,12 @@ export async function mockApi(page, { signedIn = true, topics = [row(1)], messag
         const next = (st.messages[id]?.length ?? 0) + 1;
         (st.messages[id] ??= []).push({ ...msg(next, "visitor", b.message), attachments: attachmentsOf(form?.files ?? [], next) });
         return route.fulfill({ json: { accepted: true } });
+      }
+      if (m[2] === "rating" && req.method() === "POST") {
+        const body = req.postDataJSON(); st.posts.push({ path, body });
+        if (st.ratingFault) { const code = st.ratingFault; st.ratingFault = null; return route.fulfill({ status: code === "rating_locked" ? 409 : 400, json: { error: code } }); }
+        topic.rating = { value: body.rating, feedback: body.feedback ?? "", locked: false };
+        return route.fulfill({ json: { rating: topic.rating } });
       }
       if (m[2] === "resolve") { topic.status = "Resolved"; topic.tab = "resolved"; return route.fulfill({ json: { status: "Resolved", actions: actions() } }); }
       if (m[2] === "reopen") { topic.status = "Open"; topic.tab = "open"; return route.fulfill({ json: { status: "Open", actions: actions() } }); }

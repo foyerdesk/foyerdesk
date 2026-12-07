@@ -202,8 +202,38 @@ export class TestSupportThread extends DurableObject {
     const raw = (await this.api(`/conversations/${id}/messages${query}`)).payload;
     const rows = this.visible(raw);
     const delivered = await this.deliver(mapping, rows, !after && raw.length >= 20);
+    const rating = await this.ratingOf(conversation);
     return { ...delivered, topic: { id: conversation.id, subject: topics.cleanText(conversation.custom_attributes?.subject) || `Topic #${conversation.id}`,
-      status: topics.statusLabel(conversation.status), actions: topics.allowedActions(conversation.status) } };
+      status: topics.statusLabel(conversation.status), actions: topics.allowedActions(conversation.status), ...(rating ? { rating } : {}) } };
+  }
+
+  // The satisfaction survey of a closed topic. Chatwoot adds the "please rate" message by itself when the inbox has the survey on (CsatSurveyService)
+  // and exposes it, with the answer, at the public address csat_survey/{conversation uuid}. The uuid stays on the server. No survey: null, and the page shows nothing.
+  async ratingOf(conversation) {
+    if (conversation.status !== "resolved" || typeof conversation.uuid !== "string" || !/^[0-9a-f-]{36}$/i.test(conversation.uuid)) return null;
+    try {
+      const response = await fetch(`${chatwootOrigin(this.env)}/public/api/v1/csat_survey/${conversation.uuid}`, { signal: AbortSignal.timeout(5000) });
+      if (!response.ok) return null;
+      return topics.ratingState(await response.json(), Date.now());
+    } catch { return null; }
+  }
+
+  // The customer rates their own closed topic: 1 to 5 and an optional comment. May be changed until Chatwoot locks it (14 days after the request).
+  async rateTopic(mapping, id, input) {
+    if (this.tooMany()) return { error: "rate_limited" };
+    const valid = topics.validateRating(input ?? {});
+    if (valid.error) return { error: valid.error };
+    const conversation = await this.ownedTopic(mapping, id);
+    const current = await this.ratingOf(conversation);
+    if (!current) return { error: "rating_unavailable" };
+    if (current.locked) return { error: "rating_locked" };
+    let response;
+    try {
+      response = await fetch(`${chatwootOrigin(this.env)}/public/api/v1/csat_survey/${conversation.uuid}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: { submitted_values: { csat_survey_response: { rating: valid.rating, feedback_message: valid.feedback } } } }), signal: AbortSignal.timeout(5000) });
+    } catch { return { error: "unconfirmed" }; }
+    if (!response.ok) return { error: response.status === 422 ? "rating_locked" : "unconfirmed" };
+    return { rating: { value: valid.rating, feedback: valid.feedback, locked: false } };
   }
 
   // The same request id must never create or write twice, even when the answer was lost on the way back.

@@ -489,7 +489,7 @@ async function topicsApi(request, url, env) {
     return result(502, { error: "topics_unavailable" });
   };
   const status = (code) => ({ conflict: 409, unconfirmed: 503, too_many_open_topics: 429, rate_limited: 429, file_too_large: 413, files_too_large: 413,
-    file_type_not_allowed: 415, file_content_mismatch: 415, attachment_rejected: 422, upload_limit: 429 })[code] ?? 400;
+    file_type_not_allowed: 415, file_content_mismatch: 415, attachment_rejected: 422, upload_limit: 429, rating_unavailable: 409, rating_locked: 409, invalid_rating: 400, feedback_too_long: 400 })[code] ?? 400;
   try {
     // /api/support/topics
     if (route.length === 0) {
@@ -524,6 +524,13 @@ async function topicsApi(request, url, env) {
     if (route.length === 5 && route[1] === "messages" && route[3] === "attachments" && !write) {
       if (!idPattern.test(route[2]) || !idPattern.test(route[4])) return result(404, { error: "topic_not_found" });
       return serveAttachment(await thread.attachmentSource(mapping, id, Number(route[2]), Number(route[4])), env);
+    }
+    // /api/support/topics/{id}/rating: the customer's own satisfaction answer for a closed topic
+    if (route.length === 2 && write && route[1] === "rating") {
+      const { data, error } = await readBody();
+      if (error) return error;
+      const rated = await thread.rateTopic(mapping, id, data);
+      return rated.error ? result(status(rated.error), { error: rated.error }) : result(200, rated);
     }
     // /api/support/topics/{id}/resolve and /reopen
     if (route.length === 2 && write && (route[1] === "resolve" || route[1] === "reopen")) {
