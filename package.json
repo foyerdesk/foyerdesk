@@ -1,6 +1,6 @@
 {
   "name": "foyerdesk",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Customer support cabinet (topics, history, live replies) on top of Chatwoot. Cloudflare Worker with generic OIDC sign-in.",
   "license": "Apache-2.0",

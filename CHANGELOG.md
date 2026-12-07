@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2 - 2026-12-08
+Dependencies updated (jose 6.2.19, wrangler 4.171.0, Playwright 1.65.2, GitHub actions 7). Three test races removed (CI was red for two days). No change for customers.
+
 ## 0.2.1 - 2026-12-07
 The version under the name (top left and sign-in card) is a link to the FoyerDesk project on GitHub, opening in a new tab.
 
