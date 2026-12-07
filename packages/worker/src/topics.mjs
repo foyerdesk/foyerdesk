@@ -126,17 +126,18 @@ export const pushMessage = (conversationId) => `changed:${conversationId}`;
 export const parsePush = (data) => { const m = /^changed(?::([0-9]{1,12}))?$/.exec(String(data)); return m ? { conversationId: m[1] ? Number(m[1]) : null } : null; };
 
 // ---- Satisfaction rating (CSAT) ----
-// Chatwoot locks an answer 14 days after the survey message was created (Public::Api::V1::CsatSurveyController#check_csat_locked, compared by calendar day).
+// Chatwoot locks an answer when the survey message is older than the inbox's window. 4.20.1: a fixed 14 calendar days. 4.20.3 (Message#csat_survey_expired?):
+// `csat_config.response_window_days` of the inbox, default 14, counted in elapsed 24-hour days. The Worker reads the window from the inbox; Chatwoot has the last word (a late answer is refused).
 export const RATING_LOCK_DAYS = 14;
+export const windowDaysOf = (inbox) => { const days = inbox?.csat_config?.response_window_days; return Number.isInteger(days) && days > 0 && days <= 3650 ? days : RATING_LOCK_DAYS; };
 export const FEEDBACK_MAX = 500;
 // The public survey answer -> what the page needs: the stars chosen so far, the comment, and whether the answer can still change.
-export function ratingState(survey, now) {
+export function ratingState(survey, now, windowDays = RATING_LOCK_DAYS) {
   if (!survey || typeof survey !== "object" || !Number.isSafeInteger(survey.id)) return null;
   const answer = survey.csat_survey_response;
   const value = Number.isInteger(answer?.rating) && answer.rating >= 1 && answer.rating <= 5 ? answer.rating : null;
   const created = Date.parse(survey.created_at);
-  const days = Number.isFinite(created) ? Math.floor(now / 86400000) - Math.floor(created / 86400000) : 0;
-  return { value, feedback: value ? cleanText(answer.feedback_message ?? "").slice(0, FEEDBACK_MAX) : "", locked: days > RATING_LOCK_DAYS };
+  return { value, feedback: value ? cleanText(answer.feedback_message ?? "").slice(0, FEEDBACK_MAX) : "", locked: Number.isFinite(created) && now >= created + windowDays * 86400000 };
 }
 export function validateRating(input) {
   if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) return { error: "invalid_rating" };

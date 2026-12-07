@@ -221,8 +221,17 @@ export class TestSupportThread extends DurableObject {
     try {
       const response = await fetch(`${chatwootOrigin(this.env)}/public/api/v1/csat_survey/${conversation.uuid}`, { signal: AbortSignal.timeout(5000) });
       if (!response.ok) { console.log("rating: survey answer", response.status); return null; } // 404 is normal: the inbox sent no survey
-      return topics.ratingState(await response.json(), Date.now());
+      return topics.ratingState(await response.json(), Date.now(), await this.ratingWindow());
     } catch (error) { console.log("rating: survey request failed", String(error?.message ?? error)); return null; }
+  }
+
+  // How long an answer can be given or changed: the inbox's csat_config.response_window_days (Chatwoot 4.20.3 and later; 14 before). Read at most every 10 minutes.
+  async ratingWindow() {
+    if (this.windowAt && Date.now() - this.windowAt < 600000) return this.window;
+    let days = topics.RATING_LOCK_DAYS;
+    try { days = topics.windowDaysOf(await this.api(`/inboxes/${Number(this.env.FULL_PAGE_INBOX_ID)}`)); } catch { /* the default; Chatwoot still refuses a late answer */ }
+    this.window = days; this.windowAt = Date.now();
+    return days;
   }
 
   // The customer rates their own closed topic: 1 to 5 and an optional comment. May be changed until Chatwoot locks it (14 days after the request).

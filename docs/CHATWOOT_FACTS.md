@@ -1,4 +1,6 @@
-# Facts about Chatwoot 4.20.1 that Foyerdesk relies on
+# Facts about Chatwoot 4.20.1 (and 4.20.3) that Foyerdesk relies on
+
+> Read from 4.20.1. The dependency files were compared with 4.20.3 on 2026-12-07 and the live tests pass on a 4.20.3 server; the one behaviour that changed for FoyerDesk (the satisfaction answer window) is described in `docs/COMPATIBILITY.md`.
 
 Proved by `probes/probe_chatwoot.py` and `probes/probe_list_limit.py` against a live installation (temporary contact, deleted at the end), and by source.
 

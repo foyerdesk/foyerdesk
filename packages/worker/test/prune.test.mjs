@@ -74,3 +74,13 @@ test("scheduled retention: with nothing old it costs one request however many co
   const protectedFirst = chatwoot(keeps); const k = await run(env(), protectedFirst);
   assert.deepEqual([k.found, k.deleted], [1, 1]); // the old protected ones fill the first pages; the one that may go is still found
 });
+
+import { readFileSync } from "node:fs";
+import { VERIFIED_CHATWOOT, chatwootVersion, isVerified } from "../src/compat.mjs";
+test("compatibility: the Worker's list equals docs/chatwoot-compat.json; the version is read from /api and never throws", async () => {
+  const doc = JSON.parse(readFileSync(new URL("../../../docs/chatwoot-compat.json", import.meta.url), "utf8")).verified.map((v) => v.version);
+  assert.deepEqual([...VERIFIED_CHATWOOT], doc);
+  assert.deepEqual(["4.20.1", "4.20.3", "4.20.2", "", undefined, "4.20.3 "].map(isVerified), [true, true, false, false, false, true]);
+  assert.equal(await chatwootVersion("https://x.test/", async (url) => { assert.equal(url, "https://x.test/api"); return Response.json({ version: "4.20.3" }); }), "4.20.3");
+  for (const impl of [async () => new Response("no", { status: 500 }), async () => Response.json({}), async () => { throw new Error("down"); }, async () => new Response("<html>", { status: 200 })]) assert.equal(await chatwootVersion("https://x.test", impl), null);
+});

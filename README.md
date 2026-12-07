@@ -8,7 +8,7 @@ Customers sign in once, keep every topic, and see the team's reply live. Chatwoo
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2563EB"></a>
   <img alt="Runs on Cloudflare Workers" src="https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-0B1742">
-  <img alt="Chatwoot 4.20.1 tested" src="https://img.shields.io/badge/Chatwoot-4.20.1%20tested-38BDF8">
+  <img alt="Chatwoot 4.20.1 and 4.20.3 tested" src="https://img.shields.io/badge/Chatwoot-4.20.1%20%7C%204.20.3%20tested-38BDF8">
 </p>
 
 ## What it is
@@ -52,7 +52,7 @@ One site is one Chatwoot account and one Worker. The customer never chooses a de
 **Stack:** Cloudflare Workers and Durable Objects (JavaScript), [`jose`](https://github.com/panva/jose) for tokens, plain browser modules for the screens (no framework), Playwright and Miniflare for tests.
 
 ## Requirements
-Node.js 22+, a Cloudflare account with your site's zone, Chatwoot 4.x (4.20.1 is the tested version), a way to sign customers in (an OpenID Connect provider, or a Resend account for the emailed link).
+Node.js 22+, a Cloudflare account with your site's zone, Chatwoot 4.x (4.20.1 and 4.20.3 are the tested versions, see `docs/COMPATIBILITY.md`), a way to sign customers in (an OpenID Connect provider, or a Resend account for the emailed link).
 
 ## Quick start
 ```

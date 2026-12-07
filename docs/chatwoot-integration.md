@@ -28,7 +28,7 @@ It does not read or change agents, teams, labels, assignments or automation rule
 ## Known limits
 - An existing Chatwoot contact that has the same email but a different identifier is never merged silently: sign-in stops with `explicit_contact_linking_required` and an operator has to resolve it in Chatwoot.
 - Attachments: supported when the site owner sets `ATTACHMENTS=1` (see `docs/attachments.md`); off by default.
-- Only Chatwoot 4.20.1 has been probed.
+- Verified against Chatwoot 4.20.1 and 4.20.3 only; how a new release is checked is in `docs/COMPATIBILITY.md`.
 
 ## What the Worker writes to the Chatwoot contact
 Everything below is personal data about the customer, for you to state in your privacy notice.

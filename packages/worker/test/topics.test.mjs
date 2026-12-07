@@ -156,3 +156,14 @@ test("rating: only whole stars 1 to 5 and a bounded comment are accepted", () =>
   assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(501) }).error, "feedback_too_long");
   assert.equal(t.validateRating({ rating: 3, feedback: "x".repeat(500) }).rating, 3);
 });
+
+test("rating: the lock follows the inbox's window (Chatwoot 4.20.3 response_window_days), counted in elapsed 24-hour days", () => {
+  const created = "2026-12-01T00:00:00Z", at = (days) => Date.parse(created) + days * 86400000;
+  const survey = { id: 1, created_at: created, csat_survey_response: { rating: 3 } };
+  assert.equal(t.ratingState(survey, at(13.99)).locked, false);
+  assert.equal(t.ratingState(survey, at(14)).locked, true);                 // 4.20.3: expired from created_at + 14 days exactly
+  assert.equal(t.ratingState(survey, at(20), 30).locked, false);            // an inbox with a 30 day window
+  assert.equal(t.ratingState(survey, at(30), 30).locked, true);
+  assert.equal(t.ratingState(survey, at(3), 2).locked, true);
+  assert.deepEqual([{ csat_config: { response_window_days: 30 } }, { csat_config: {} }, { csat_config: { response_window_days: 0 } }, { csat_config: { response_window_days: "7" } }, { csat_config: { response_window_days: 99999 } }, null, {}].map(t.windowDaysOf), [30, 14, 14, 14, 14, 14, 14]);
+});

@@ -7,7 +7,7 @@ FoyerDesk has two parts: the **Worker** (server side, runs on Cloudflare Workers
 |---|---|
 | Node.js 22 or newer | to run tests and `wrangler` |
 | A Cloudflare account with your site's zone | Workers with Durable Objects. The Free plan works; see the budget in [architecture.md](architecture.md) |
-| A Chatwoot account (self-hosted or cloud), 4.x | Developed and tested against 4.20.1 only |
+| A Chatwoot account (self-hosted or cloud), 4.x | Tested against 4.20.1 and 4.20.3 (`docs/COMPATIBILITY.md`) |
 | A way to sign customers in | any OpenID Connect provider, or the built-in emailed link (needs a Resend account) |
 
 ## 1. Try the screens in two minutes (no Chatwoot, no accounts)

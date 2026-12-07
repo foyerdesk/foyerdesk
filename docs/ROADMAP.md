@@ -27,7 +27,7 @@ Public repository whose history starts from a single commit (later work is ordin
 ## Verification debts
 - OpenID Connect has run end to end against Logto only. Keycloak, Auth0, Entra and Clerk are unverified.
 - The emailed link was tested with a fake mail service only.
-- Chatwoot 4.20.1 is the only probed version.
+- Chatwoot 4.20.1 and 4.20.3 are the verified versions (`docs/COMPATIBILITY.md`).
 - One site is in production; a second site has not been set up from the docs yet.
 - No external security review.
 

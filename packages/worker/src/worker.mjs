@@ -10,6 +10,7 @@ import { html, script } from "./page.mjs";
 import { streamKey, streamTarget, verifyWebhook } from "./stream.mjs";
 import { parsePage, parseTab } from "./topics.mjs";
 import { runRetention } from "./retention.mjs";
+import { chatwootVersion, isVerified } from "./compat.mjs";
 
 export { TestSupportSession } from "./session.mjs";
 export { TestSupportThread } from "./thread.mjs";
@@ -617,5 +618,9 @@ async function handle(request, env) {
 export default {
   fetch: async (request, env) => withBaseHeaders(await handle(request, env)),
   // The daily schedule (a cron trigger in the Wrangler file) removes old resolved conversations when RETENTION_MONTHS is set; otherwise it does nothing.
-  scheduled: async (_controller, env, ctx) => { ctx.waitUntil(runRetention(env).then((outcome) => console.log("retention", JSON.stringify(outcome)))); },
+  // The weekly run also records which Chatwoot it talks to and whether FoyerDesk has been checked against it (docs/COMPATIBILITY.md).
+  scheduled: async (_controller, env, ctx) => {
+    ctx.waitUntil(runRetention(env).then((outcome) => console.log("retention", JSON.stringify(outcome))));
+    ctx.waitUntil(chatwootVersion(env.CHATWOOT_BASE_URL).then((version) => console.log("compat", JSON.stringify({ version, verified: isVerified(version) }))));
+  },
 };
