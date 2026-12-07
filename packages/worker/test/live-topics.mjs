@@ -41,7 +41,7 @@ const worker = new Miniflare(convertV4MiniflareOptions({
     }
     assert.equal(url.origin, new URL(need("FOYERDESK_CHATWOOT_URL")).origin, "unexpected outbound " + url);
     seen.push(request.method + " " + url.pathname.replace("/api/v1/accounts/1", ""));
-    const headers = new Headers(request.headers); headers.set("api_access_token", token); headers.set("User-Agent", "curl/8.5.0");
+    const headers = new Headers(request.headers); headers.set("api_access_token", token); headers.set("User-Agent", "curl/8.5.0"); headers.delete("content-length"); headers.delete("host");
     return fetch(url, { method: request.method, headers, body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer() });
   },
   bindings: { LOGTO_ISSUER: issuer, LOGTO_CLIENT_ID: clientId, LOGTO_CLIENT_SECRET: "synthetic", CHATWOOT_BASE_URL: need("FOYERDESK_CHATWOOT_URL"), CHATWOOT_ACCOUNT_ID: need("FOYERDESK_CHATWOOT_ACCOUNT"), IDENTIFIER_PREFIX: "probe-", DEFAULT_CONTACT_NAME: "Customer", CALLBACK_URI: site + "/api/auth/callback",
@@ -87,6 +87,12 @@ try {
   assert.equal((await (await cw(`/conversations/${foreignId}`)).json()).status, others[0].status); ok(`a real conversation of ANOTHER contact (id ${foreignId}) is readable with the token but the Worker answers 404 for read, write and close, and its status is unchanged`);
   const closed = await j(await post(`/${a.body.id}/resolve`, {})); assert.equal(closed.body.status, "Resolved");
   assert.equal((await j(await api("?tab=resolved"))).body.topics.length, 1); assert.equal((await j(await api("?tab=open"))).body.total, 1); ok("closing moves the topic to the Resolved tab in real Chatwoot");
+  await new Promise((done) => setTimeout(done, 3000)); // Chatwoot adds the survey in a listener right after the status change
+  const asked = (await j(await api(`/${a.body.id}/messages`))).body.topic;
+  assert.deepEqual(asked.rating, { value: null, feedback: "", locked: false }); ok("a closed topic carries the satisfaction survey Chatwoot added (rating.value null)");
+  const gave = await j(await post(`/${a.body.id}/rating`, { rating: 4, feedback: "PROBE rating" }));
+  assert.deepEqual([gave.status, gave.body.rating.value], [200, 4]);
+  assert.deepEqual((await j(await api(`/${a.body.id}/messages`))).body.topic.rating, { value: 4, feedback: "PROBE rating", locked: false }); ok("the rating is stored in real Chatwoot and read back");
   const back2 = await j(await post(`/${a.body.id}/reopen`, {})); assert.equal(back2.body.status, "Open"); ok("reopen works in real Chatwoot");
   await post(`/${a.body.id}/resolve`, {});
   assert.equal((await post(`/${a.body.id}/messages`, { requestId: randomUUID(), message: "PROBE write into a closed topic" })).status, 200);

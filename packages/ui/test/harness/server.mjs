@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = join(fileURLToPath(new URL("../..", import.meta.url)));
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
 createServer(async (req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   const file = path === "/" || path === "/talk" || path === "/support" ? join(root, "test/harness/index.html") : normalize(join(root, path));

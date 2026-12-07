@@ -1,0 +1,7 @@
+{
+  "note": "Chatwoot releases FoyerDesk has been checked against. Add a release here only after the steps in docs/COMPATIBILITY.md. The Worker holds the same list in packages/worker/src/compat.mjs (a test keeps them equal).",
+  "verified": [
+    { "version": "4.20.1", "date": "2026-11-25", "how": "source read (reference copy) and live probes on the Lavatti Chatwoot" },
+    { "version": "4.20.3", "date": "2026-12-07", "how": "diff of the dependency files against 4.20.1 read; live run on the Artanovskaya Chatwoot (13 checks of test:live: topics, ownership, closing, satisfaction rating); attachments and sign-in in daily use" }
+  ]
+}

@@ -1,0 +1,44 @@
+# Chatwoot source files and folders FoyerDesk depends on (paths in the chatwoot/chatwoot repository).
+# `node scripts/chatwoot-compat.mjs diff v4.20.1 v4.20.3` shows what changed in them between two releases. A change here needs a read of the diff and a live run (docs/COMPATIBILITY.md).
+# Conversations: the filter, the list, one conversation, status changes
+app/controllers/api/v1/accounts/conversations_controller.rb
+app/controllers/api/v1/accounts/conversations
+app/finders/conversation_finder.rb
+app/services/conversations/sort_service.rb
+app/services/conversations/filter_service.rb
+app/models/conversation.rb
+app/models/concerns/conversation_message_activity.rb
+app/views/api/v1/conversations
+app/views/api/v1/models/_conversation.json.jbuilder
+# Messages and attachments
+app/controllers/api/v1/accounts/conversations/messages_controller.rb
+app/builders/messages
+app/models/message.rb
+app/models/attachment.rb
+app/views/api/v1/models/_message.json.jbuilder
+# Contacts and sign-in provisioning
+app/controllers/api/v1/accounts/contacts_controller.rb
+app/controllers/api/v1/accounts/contacts
+app/models/contact.rb
+app/models/contact_inbox.rb
+app/builders/contact_inbox_builder.rb
+app/builders/contact_inbox_with_contact_builder.rb
+# Inboxes and the public (token-free) API: last seen, satisfaction survey
+app/controllers/api/v1/accounts/inboxes_controller.rb
+app/controllers/public/api/v1/csat_survey_controller.rb
+app/controllers/public/api/v1/inboxes
+app/views/public/api/v1/models/_csat_survey.json.jbuilder
+app/models/concerns/inbox_csat.rb
+app/models/inbox.rb
+app/models/channel/api.rb
+# Satisfaction survey: when it is sent
+app/services/csat_survey_service.rb
+app/services/message_templates
+app/listeners/csat_survey_listener.rb
+# Webhooks: signature and payload
+app/models/webhook.rb
+lib/webhooks
+app/jobs/webhook_job.rb
+app/presenters/conversations/event_data_presenter.rb
+# Routes
+config/routes.rb
