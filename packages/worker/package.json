@@ -16,6 +16,6 @@
   },
   "devDependencies": {
     "miniflare": "5.20261127.0-beta",
-    "wrangler": "4.169.0"
+    "wrangler": "4.171.0"
   }
 }
