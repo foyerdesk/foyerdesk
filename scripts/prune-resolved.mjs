@@ -10,17 +10,8 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const DAY = 86400;
-// conversations: rows of Chatwoot's list answer. Returns the rows that may be deleted, oldest first.
-export function selectExpired(conversations, { inboxId, months, now, keepLabel = "keep" }) {
-  if (!Number.isInteger(inboxId) || inboxId <= 0) throw new Error("inbox is required");
-  if (!Number.isFinite(months) || months < 1) throw new Error("months must be at least 1");
-  const cutoff = Math.floor(now / 1000) - Math.round(months * 30.4375 * DAY);
-  return (conversations ?? [])
-    .filter((c) => c && c.status === "resolved" && Number(c.inbox_id) === inboxId && Number.isFinite(c.last_activity_at) && c.last_activity_at > 0 && c.last_activity_at < cutoff
-      && !(Array.isArray(c.labels) && c.labels.includes(keepLabel)))
-    .sort((a, b) => a.last_activity_at - b.last_activity_at);
-}
+import { DAY, selectExpired } from "../packages/worker/src/retention.mjs";
+export { DAY, selectExpired };
 
 export function parseArgs(argv) {
   const out = { months: 12, max: 200, keepLabel: "keep", apply: false };

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DAY, parseArgs, selectExpired } from "../../../scripts/prune-resolved.mjs";
+import { parseArgs } from "../../../scripts/prune-resolved.mjs";
+import { DAY, retentionMonths, runRetention, selectExpired } from "../src/retention.mjs";
 
 const now = Date.parse("2026-12-07T12:00:00Z"), at = (days) => Math.floor(now / 1000) - days * DAY;
 const row = (id, over = {}) => ({ id, status: "resolved", inbox_id: 5, last_activity_at: at(400), labels: [], ...over });
@@ -26,4 +27,36 @@ test("retention: the command line is checked; dry run is the default", () => {
   assert.equal(parseArgs(["--url", "https://x.test", "--account", "1", "--inbox", "5", "--apply", "--months", "6"]).apply, true);
   for (const bad of [[], ["--url", "http://x.test", "--account", "1", "--inbox", "5"], ["--url", "https://x.test", "--account", "1"], ["--url", "https://x.test", "--account", "1", "--inbox", "5", "--months", "0"],
     ["--url", "https://x.test", "--account", "1", "--inbox", "5", "--max", "99999"], ["--url", "https://x.test", "--account", "1", "--inbox", "5", "--delete-everything"]]) assert.throws(() => parseArgs(bad));
+});
+
+// The scheduled run, against a stand-in Chatwoot.
+const env = (over = {}) => ({ CHATWOOT_BASE_URL: "https://chat.example.test/", CHATWOOT_ACCOUNT_ID: "1", CHATWOOT_APPLICATION_TOKEN: "tok", FULL_PAGE_INBOX_ID: "5", RETENTION_MONTHS: "12", ...over });
+const chatwoot = (rows) => { const calls = []; const impl = async (url, init) => { const u = new URL(url); calls.push(init.method + " " + u.pathname + u.search);
+  assert.equal(init.headers.api_access_token, "tok");
+  if (init.method === "GET") return Response.json({ data: { payload: Number(u.searchParams.get("page")) === 1 ? rows : [] } });
+  return new Response(null, { status: 200 }); }; return { impl, calls }; };
+const run = (e, c) => runRetention(e, { fetchImpl: c.impl, now, pause: async () => {} });
+
+test("scheduled retention: off unless RETENTION_MONTHS is a number of months, 1 or more", async () => {
+  for (const bad of [undefined, "", "0", "-2", "abc", "0.5"]) { assert.equal(retentionMonths({ RETENTION_MONTHS: bad }), null, String(bad)); assert.deepEqual(await runRetention(env({ RETENTION_MONTHS: bad }), { fetchImpl: async () => { throw new Error("must not call"); } }), { ran: false, reason: "off" }); }
+  assert.equal(retentionMonths({ RETENTION_MONTHS: "12" }), 12);
+  assert.deepEqual(await runRetention(env({ FULL_PAGE_INBOX_ID: undefined }), { fetchImpl: async () => { throw new Error("must not call"); } }), { ran: false, reason: "no_inbox" });
+});
+
+test("scheduled retention: deletes only what selectExpired chooses, in the site inbox, and nothing else", async () => {
+  const c = chatwoot([row(1, { last_activity_at: at(500) }), row(2, { last_activity_at: at(10) }), row(3, { labels: ["keep"] }), row(4, { inbox_id: 6 }), row(5, { last_activity_at: at(400) })]);
+  const out = await run(env(), c);
+  assert.deepEqual([out.ran, out.found, out.deleted], [true, 2, 2]);
+  assert.deepEqual(c.calls.filter((x) => x.startsWith("DELETE")), ["DELETE /api/v1/accounts/1/conversations/1", "DELETE /api/v1/accounts/1/conversations/5"]);
+  assert.ok(c.calls[0].includes("status=resolved&inbox_id=5"));
+});
+
+test("scheduled retention: a dry run deletes nothing; the cap limits a run; a Chatwoot error is reported and stops it", async () => {
+  const rows = [row(1, { last_activity_at: at(500) }), row(2, { last_activity_at: at(450) }), row(3, { last_activity_at: at(420) })];
+  const dry = chatwoot(rows); const d = await run(env({ RETENTION_DRY_RUN: "1" }), dry);
+  assert.deepEqual([d.dryRun, d.found, d.deleted, d.ids], [true, 3, 0, [1, 2, 3]]); assert.equal(dry.calls.some((x) => x.startsWith("DELETE")), false);
+  const capped = chatwoot(rows); const k = await run(env({ RETENTION_MAX: "2" }), capped);
+  assert.deepEqual([k.found, k.deleted], [2, 2]); assert.equal(capped.calls.filter((x) => x.startsWith("DELETE")).length, 2);
+  const failing = { calls: [], impl: async (url, init) => (init.method === "GET" ? Response.json({ data: { payload: rows } }) : new Response(null, { status: 500 })) };
+  const f = await run(env(), failing); assert.equal(f.deleted === undefined, true); assert.match(f.error, /DELETE .* 500/);
 });

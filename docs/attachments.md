@@ -46,6 +46,7 @@ Chatwoot's file address names Chatwoot's public address (`FRONTEND_URL`), which 
 | `ATTACHMENTS` | `1` switches files on. Off: no upload, no download, a message of files only is invisible. The session answer tells the page (`attachments` with the limits, or `null`). |
 | `ATTACHMENT_HOSTS` | Extra https hosts a file may come from (object storage). Empty by default. |
 | `ATTACHMENT_HOURLY_MB` | Bytes a customer may upload an hour, in MB. Default 100. Kept in memory. |
+| `RETENTION_MONTHS` | Delete resolved conversations idle for this many months (1 or more), daily. Unset: off. Also `RETENTION_MAX`, `RETENTION_KEEP_LABEL`, `RETENTION_DRY_RUN`. |
 | `ATTACHMENT_DAILY_MB` | Bytes a customer may upload in a UTC day, in MB. Default 300. Kept in the customer's object storage (one record), so a restart does not reset it. |
 
 ## Tests
@@ -78,9 +79,9 @@ node scripts/prune-resolved.mjs --url https://support.example.com --account 1 --
 
 Only a conversation of the given inbox, with status resolved, idle longer than the window and **without the label `keep`** is chosen (give a conversation that label in Chatwoot to protect it; `--keep-label` changes the name). At most `--max` (default 200) per run, a quarter of a second between deletions. The window cannot be under 1 month. A customer who writes into a resolved conversation reopens it, which also restarts its idle time. Deleted conversations cannot be restored: tell customers in your privacy notice how long conversations are kept. Tests: `packages/worker/test/prune.test.mjs`.
 
-**Decision (site owner, 2026-12-07): resolved conversations are kept 12 months after their last activity.** Text for the privacy notice: "Support conversations and the files attached to them are kept for 12 months after the last message in a closed conversation, then deleted. You can ask us to delete them earlier." The script's default window is already 12 months; the schedule is not set up yet.
+**Decision (site owner, 2026-12-07): resolved conversations are kept 12 months after their last activity.** Text for the privacy notice: "Support conversations and the files attached to them are kept for 12 months after the last message in a closed conversation, then deleted. You can ask us to delete them earlier." The script's default window is already 12 months. **Scheduled since 2026-12-07:** the Worker has a daily cron trigger (`17 3 * * *`, 03:17 UTC) that does the same inside the Worker, with the Worker's own Chatwoot token (no new secret). It runs only when `RETENTION_MONTHS` is set (the Artanovskaya portal sets 12), deletes at most `RETENTION_MAX` (default 100, at most 500) conversations a run, honours `RETENTION_KEEP_LABEL` (default `keep`), and `RETENTION_DRY_RUN=1` makes it only report. Each run writes one line to the Worker log (`retention {...}`; see it with `wrangler tail`). The token must be an administrator's, as deleting a conversation needs it. Code: `packages/worker/src/retention.mjs` (shared with the script), tests in `prune.test.mjs`.
 
-Still recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) run the script on a schedule once the period is agreed (cron on a server that can reach Chatwoot); (3) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
+Still recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) done: the daily schedule above; (3) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
 
 ## Not done
 

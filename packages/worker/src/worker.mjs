@@ -9,6 +9,7 @@ import { oidcEndpoints, oidcSettings, providerTimeout, signingAlgorithms } from 
 import { html, script } from "./page.mjs";
 import { streamKey, streamTarget, verifyWebhook } from "./stream.mjs";
 import { parsePage, parseTab } from "./topics.mjs";
+import { runRetention } from "./retention.mjs";
 
 export { TestSupportSession } from "./session.mjs";
 export { TestSupportThread } from "./thread.mjs";
@@ -613,4 +614,8 @@ async function handle(request, env) {
     return result(404, { error: "not_found" });
 }
 
-export default { fetch: async (request, env) => withBaseHeaders(await handle(request, env)) };
+export default {
+  fetch: async (request, env) => withBaseHeaders(await handle(request, env)),
+  // The daily schedule (a cron trigger in the Wrangler file) removes old resolved conversations when RETENTION_MONTHS is set; otherwise it does nothing.
+  scheduled: async (_controller, env, ctx) => { ctx.waitUntil(runRetention(env).then((outcome) => console.log("retention", JSON.stringify(outcome)))); },
+};
