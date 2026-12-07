@@ -33,7 +33,9 @@ test("retention: the command line is checked; dry run is the default", () => {
 const env = (over = {}) => ({ CHATWOOT_BASE_URL: "https://chat.example.test/", CHATWOOT_ACCOUNT_ID: "1", CHATWOOT_APPLICATION_TOKEN: "tok", FULL_PAGE_INBOX_ID: "5", RETENTION_MONTHS: "12", ...over });
 const chatwoot = (rows) => { const calls = []; const impl = async (url, init) => { const u = new URL(url); calls.push(init.method + " " + u.pathname + u.search);
   assert.equal(init.headers.api_access_token, "tok");
-  if (init.method === "GET") return Response.json({ data: { payload: Number(u.searchParams.get("page")) === 1 ? rows : [] } });
+  if (init.method === "GET") { assert.equal(u.searchParams.get("sort_by"), "last_activity_at_asc"); const page = Number(u.searchParams.get("page"));
+    const sorted = rows.filter((c) => c.status === "resolved" && c.inbox_id === 5).sort((a, b) => a.last_activity_at - b.last_activity_at);
+    return Response.json({ data: { payload: sorted.slice((page - 1) * 25, page * 25) } }); }
   return new Response(null, { status: 200 }); }; return { impl, calls }; };
 const run = (e, c) => runRetention(e, { fetchImpl: c.impl, now, pause: async () => {} });
 
@@ -48,7 +50,7 @@ test("scheduled retention: deletes only what selectExpired chooses, in the site 
   const out = await run(env(), c);
   assert.deepEqual([out.ran, out.found, out.deleted], [true, 2, 2]);
   assert.deepEqual(c.calls.filter((x) => x.startsWith("DELETE")), ["DELETE /api/v1/accounts/1/conversations/1", "DELETE /api/v1/accounts/1/conversations/5"]);
-  assert.ok(c.calls[0].includes("status=resolved&inbox_id=5"));
+  assert.ok(c.calls[0].includes("status=resolved&inbox_id=5&sort_by=last_activity_at_asc"));
 });
 
 test("scheduled retention: a dry run deletes nothing; the cap limits a run; a Chatwoot error is reported and stops it", async () => {
@@ -59,4 +61,16 @@ test("scheduled retention: a dry run deletes nothing; the cap limits a run; a Ch
   assert.deepEqual([k.found, k.deleted], [2, 2]); assert.equal(capped.calls.filter((x) => x.startsWith("DELETE")).length, 2);
   const failing = { calls: [], impl: async (url, init) => (init.method === "GET" ? Response.json({ data: { payload: rows } }) : new Response(null, { status: 500 })) };
   const f = await run(env(), failing); assert.equal(f.deleted === undefined, true); assert.match(f.error, /DELETE .* 500/);
+});
+
+test("scheduled retention: with nothing old it costs one request however many conversations there are; many old ones stay inside the request budget", async () => {
+  const fresh = Array.from({ length: 300 }, (_, i) => row(100 + i, { last_activity_at: at(5 + i % 50) }));
+  const quiet = chatwoot(fresh); const out = await run(env(), quiet);
+  assert.deepEqual([out.found, out.deleted, quiet.calls.length], [0, 0, 1]);
+  const old = Array.from({ length: 300 }, (_, i) => row(1000 + i, { last_activity_at: at(400 + i) }));
+  const busy = chatwoot(old); const b = await run(env({ RETENTION_MAX: "40" }), busy);
+  assert.equal(b.deleted, 40); assert.ok(busy.calls.length <= 45, "calls: " + busy.calls.length);
+  const keeps = Array.from({ length: 60 }, (_, i) => row(2000 + i, { last_activity_at: at(600 + i), labels: ["keep"] })).concat([row(3000, { last_activity_at: at(380) })]);
+  const protectedFirst = chatwoot(keeps); const k = await run(env(), protectedFirst);
+  assert.deepEqual([k.found, k.deleted], [1, 1]); // the old protected ones fill the first pages; the one that may go is still found
 });

@@ -39,5 +39,5 @@ What protects the quota from abuse: the session cookie is signed, so a random co
 ## Not verified yet
 - Providers other than Logto against a real login.
 - The emailed link with a real mail service (tested with a fake one).
-- Virus scanning of attachments and a scheduled clean-up of old files (`docs/attachments.md`; the clean-up runs daily from the Worker when `RETENTION_MONTHS` is set).
+- Virus scanning of attachments and a scheduled clean-up of old files (`docs/attachments.md`; the clean-up runs weekly from the Worker when `RETENTION_MONTHS` is set).
 - More than one site in production.

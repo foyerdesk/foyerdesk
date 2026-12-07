@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import { DAY, selectExpired } from "../packages/worker/src/retention.mjs";
+import { DAY, LIST_PATH, collectExpired, selectExpired } from "../packages/worker/src/retention.mjs";
 export { DAY, selectExpired };
 
 export function parseArgs(argv) {
@@ -44,14 +44,9 @@ async function main() {
     if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}`);
     return response.status === 204 ? null : response.json().catch(() => null);
   };
-  const found = [];
-  for (let page = 1; page <= 400 && found.length < args.max; page += 1) {
-    const rows = (await call("GET", `/conversations?status=resolved&inbox_id=${args.inbox}&page=${page}`))?.data?.payload ?? [];
-    if (!rows.length) break;
-    found.push(...selectExpired(rows, { inboxId: args.inbox, months: args.months, now: Date.now(), keepLabel: args.keepLabel }));
-  }
-  const chosen = [...new Map(found.map((c) => [c.id, c])).values()].sort((a, b) => a.last_activity_at - b.last_activity_at).slice(0, args.max);
-  console.log(`${args.apply ? "APPLY" : "DRY RUN"}: ${chosen.length} resolved conversation(s) in inbox ${args.inbox} idle for more than ${args.months} month(s)${found.length > args.max ? ` (limited to ${args.max})` : ""}`);
+  const chosen = await collectExpired(async (page) => (await call("GET", LIST_PATH(args.inbox, page)))?.data?.payload ?? [],
+    { inboxId: args.inbox, months: args.months, now: Date.now(), keepLabel: args.keepLabel, max: args.max, maxPages: 400 });
+  console.log(`${args.apply ? "APPLY" : "DRY RUN"}: ${chosen.length} resolved conversation(s) in inbox ${args.inbox} idle for more than ${args.months} month(s)`);
   for (const c of chosen) console.log(`  #${c.id}  last activity ${new Date(c.last_activity_at * 1000).toISOString().slice(0, 10)}`);
   if (!args.apply) { console.log("Nothing was deleted. Add --apply to delete these."); return; }
   let done = 0;
