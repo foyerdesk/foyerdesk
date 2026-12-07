@@ -12,6 +12,16 @@ export function chargeUpload(history, now, add, limit = HOURLY_BYTES) {
   const used = recent.reduce((sum, entry) => sum + entry.bytes, 0);
   return used + add > limit ? { ok: false, history: recent } : { ok: true, history: [...recent, { at: now, bytes: add }] };
 }
+// And in a day (UTC), so one account cannot fill the disk by staying under the hourly budget all day. ATTACHMENT_DAILY_MB changes it. Kept in the
+// customer's object storage (one small record), so a restart of the object does not forget it.
+export const DAILY_BYTES = 300 * 1024 * 1024;
+export const dailyBytes = (env) => { const mb = Number(env?.ATTACHMENT_DAILY_MB); return Number.isFinite(mb) && mb > 0 ? Math.floor(mb * 1024 * 1024) : DAILY_BYTES; };
+// record: { day: "YYYY-MM-DD", bytes } of the last upload day, or undefined. Returns { ok, record }; a refusal changes nothing.
+export function chargeDaily(record, now, add, limit = DAILY_BYTES) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const used = record?.day === day && Number.isFinite(record.bytes) ? record.bytes : 0;
+  return used + add > limit ? { ok: false, record: { day, bytes: used } } : { ok: true, record: { day, bytes: used + add } };
+}
 // The request carries the files plus a little form framing.
 export const REQUEST_BYTES = LIMITS.totalBytes + 64 * 1024;
 

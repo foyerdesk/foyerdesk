@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ACCEPT, HOURLY_BYTES, LIMITS, TYPES, allowedSource, chargeUpload, hourlyBytes, resolveSource, checkFiles, cleanFileName, deliveryOf, describe, dispositionHeader, extensionOf, nameFromUrl } from "../src/attachments.mjs";
+import { ACCEPT, HOURLY_BYTES, LIMITS, TYPES, allowedSource, chargeDaily, chargeUpload, dailyBytes, DAILY_BYTES, hourlyBytes, resolveSource, checkFiles, cleanFileName, deliveryOf, describe, dispositionHeader, extensionOf, nameFromUrl } from "../src/attachments.mjs";
 
 const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p)));
 const pad = (head, size = 64) => { const out = new Uint8Array(Math.max(size, head.length)); out.set(head); return out; };
@@ -160,4 +160,18 @@ test("a hostile file name cannot burn processor time: names of hundreds of thous
   }
   const long = checkFiles([{ name: "x".repeat(100_000) + ".pdf", bytes: PDF }]);
   assert.equal(long.files[0].name.length, LIMITS.nameMax);
+});
+
+test("the daily budget: counted per UTC day, a refusal records nothing, a new day starts again, the operator can change it", () => {
+  const MB = 1024 * 1024, noon = Date.parse("2026-12-07T12:00:00Z");
+  let record;
+  for (let i = 0; i < 3; i += 1) { const r = chargeDaily(record, noon + i * 60000, 100 * MB, 300 * MB); assert.equal(r.ok, true); record = r.record; }
+  assert.deepEqual(record, { day: "2026-12-07", bytes: 300 * MB });
+  const refused = chargeDaily(record, noon + 3600_000, 1, 300 * MB);
+  assert.equal(refused.ok, false); assert.deepEqual(refused.record, record);
+  assert.equal(chargeDaily(record, Date.parse("2026-12-08T00:00:01Z"), 100 * MB, 300 * MB).ok, true);   // the next UTC day
+  assert.equal(chargeDaily(undefined, noon, 301 * MB, 300 * MB).ok, false);
+  assert.equal(chargeDaily({ day: "2026-12-07", bytes: "x" }, noon, 1, 300 * MB).ok, true);              // a damaged record is not trusted
+  assert.equal(dailyBytes({}), DAILY_BYTES); assert.equal(dailyBytes({ ATTACHMENT_DAILY_MB: "50" }), 50 * MB);
+  for (const bad of ["0", "-1", "abc", "", undefined]) assert.equal(dailyBytes({ ATTACHMENT_DAILY_MB: bad }), DAILY_BYTES, String(bad));
 });

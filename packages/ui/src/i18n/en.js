@@ -101,6 +101,7 @@ export default {
   err_file_content_mismatch: "This file does not look like its type. Please check it and try again.",
   err_file_empty: "A file is empty.",
   err_upload_limit: "You have sent many files in the last hour. Please try again a little later.",
+  err_upload_daily_limit: "You have reached today's limit for files. You can still write messages; please try attaching files again tomorrow.",
   err_attachment_rejected: "The file could not be accepted. Please try another one.",
   err_attachments_disabled: "Files cannot be attached here.",
   err_generic: "Something went wrong. Please try again.",

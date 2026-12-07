@@ -54,10 +54,16 @@ export class TestSupportThread extends DurableObject {
   }
 
   // The bytes a customer sends in an hour are limited. Kept in memory like the write limit; recorded only when the upload is about to go to Chatwoot.
-  chargeUpload(list) {
-    const outcome = files.chargeUpload(this.uploaded ?? [], Date.now(), list.reduce((sum, file) => sum + file.bytes.length, 0), files.hourlyBytes(this.env));
-    this.uploaded = outcome.history;
-    return outcome.ok;
+  // Returns "ok", "upload_limit" (the hour is used up) or "upload_daily_limit" (the day is). Nothing is recorded unless both allow it.
+  async chargeUpload(list) {
+    const add = list.reduce((sum, file) => sum + file.bytes.length, 0), now = Date.now();
+    const hour = files.chargeUpload(this.uploaded ?? [], now, add, files.hourlyBytes(this.env));
+    if (!hour.ok) { this.uploaded = hour.history; return "upload_limit"; }
+    const day = files.chargeDaily(await this.ctx.storage.get("upload-day"), now, add, files.dailyBytes(this.env));
+    if (!day.ok) return "upload_daily_limit";
+    this.uploaded = hour.history;
+    await this.ctx.storage.put("upload-day", day.record);
+    return "ok";
   }
 
   tooManyReads() {
@@ -265,7 +271,7 @@ export class TestSupportThread extends DurableObject {
     if (record?.files === "accepted") return false;
     try {
       if (!(await this.hasMarker(id, requestId + FILES_MARKER))) {
-        if (!this.chargeUpload(list)) return true; // the topic exists; its files wait for the next try
+        if ((await this.chargeUpload(list)) !== "ok") return true; // the topic exists; its files wait for the next try
         await this.api(`/conversations/${id}/messages`, this.formFor("", requestId + FILES_MARKER, list));
       }
     } catch { return true; }
@@ -349,7 +355,7 @@ export class TestSupportThread extends DurableObject {
       } else {
         await this.ctx.storage.put(key, { at: Date.now(), digest, status: "pending" });
       }
-      if (checked.files.length && !this.chargeUpload(checked.files)) return { error: "upload_limit" };
+      if (checked.files.length) { const charged = await this.chargeUpload(checked.files); if (charged !== "ok") return { error: charged }; }
       try {
         await this.api(`/conversations/${id}/messages`, checked.files.length ? this.formFor(message, requestId, checked.files)
           : { message_type: "incoming", content: message, private: false, content_attributes: { [requestMarker]: requestId } });

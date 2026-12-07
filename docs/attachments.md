@@ -4,7 +4,7 @@ A customer can send files with a message (a CV, a screenshot) and see the files 
 
 ## What is accepted
 
-Up to **5 files** per message, **10 MB** each, **20 MB** together, and an hourly budget per customer (default **100 MB**, `ATTACHMENT_HOURLY_MB`).
+Up to **5 files** per message, **10 MB** each, **20 MB** together, an hourly budget per customer (default **100 MB**, `ATTACHMENT_HOURLY_MB`) and a daily budget per customer (default **300 MB** per UTC day, `ATTACHMENT_DAILY_MB`). A refused upload says which budget is used up (`upload_limit`, `upload_daily_limit`); text messages are never limited by them.
 
 PDF, PNG, JPG/JPEG, GIF, WebP, DOC, DOCX, ODT, RTF, TXT, CSV, XLSX. Not accepted, whatever the bytes are: SVG, HTML, scripts, executables, archives, macro-enabled Office files (`.docm`, `.xlsm`), anything without an extension.
 
@@ -45,7 +45,8 @@ Chatwoot's file address names Chatwoot's public address (`FRONTEND_URL`), which 
 |---|---|
 | `ATTACHMENTS` | `1` switches files on. Off: no upload, no download, a message of files only is invisible. The session answer tells the page (`attachments` with the limits, or `null`). |
 | `ATTACHMENT_HOSTS` | Extra https hosts a file may come from (object storage). Empty by default. |
-| `ATTACHMENT_HOURLY_MB` | Bytes a customer may upload an hour, in MB. Default 100. |
+| `ATTACHMENT_HOURLY_MB` | Bytes a customer may upload an hour, in MB. Default 100. Kept in memory. |
+| `ATTACHMENT_DAILY_MB` | Bytes a customer may upload in a UTC day, in MB. Default 300. Kept in the customer's object storage (one record), so a restart does not reset it. |
 
 ## Tests
 
@@ -61,11 +62,23 @@ Before anything is chosen the page says what is accepted, under the reply box an
 |---|---|
 | Does a virus get through? | A file is never opened, run or rendered by the portal. It is stored by Chatwoot and the customer's own files are served back to the same customer only, as a download of a neutral type (a picture only after its bytes are checked). Executables, scripts, SVG/HTML and macro Office files are refused by the byte check. **There is no antivirus scan.** An operator who opens a customer's PDF or Office file in the Chatwoot dashboard opens it on their own computer: that is where a scan matters. |
 | Where do files live? | In Chatwoot's Active Storage. On the Artanovskaya Chatwoot this is a local folder on the NAS (`/share/Docker/Chatwoot/storage`, 2.8 MB used on 2026-12-07; the volume has about 12 TB free). Chatwoot's own ceiling per file is 40 MB (`MAXIMUM_FILE_UPLOAD_SIZE`); the portal's is 10 MB. |
-| What limits a flood? | Sign-in is required (no anonymous upload). Per customer: 5 files, 10 MB each, 20 MB per message, 30 writes a minute, 100 MB an hour (kept in the memory of that customer's object, so a restart of it forgets the last hour). That is at most about 2.4 GB a day from one account if it keeps going. There is **no daily or total cap**, and many accounts add up. |
+| What limits a flood? | Sign-in is required (no anonymous upload). Per customer: 5 files, 10 MB each, 20 MB per message, 30 writes a minute, 100 MB an hour (kept in the memory of that customer's object, so a restart of it forgets the last hour). Since 2026-12-07 there is also a **daily cap of 300 MB** (stored, so a restart does not reset it): at most 300 MB a day from one account. There is no total cap; many accounts add up. |
 | What at 1,000,000 messages with files? | About 1 TB at 1 MB each: the portal itself keeps nothing (it is a pass-through, no database of files), so Cloudflare is not a cost or limit here. The cost is NAS disk and the Chatwoot database rows (one row per file). Not an immediate risk with 12 TB free, but nothing cleans up by itself. |
-| Does Chatwoot delete old files? | No. A file goes only when its conversation or contact is deleted (the delete jobs purge the attachments). Chatwoot has no retention setting for files. |
+| Does Chatwoot delete old files? | No. A file goes only when its conversation or contact is deleted (the delete jobs purge the attachments). Chatwoot has no retention setting for files. Use `scripts/prune-resolved.mjs` (below). |
 
-Recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) a retention rule, for example delete resolved conversations older than 12 months with a small script on the Application API (`DELETE /conversations/{id}`), run by hand or by a schedule; (3) a daily cap per customer (`ATTACHMENT_DAILY_MB`, small change in the Worker); (4) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
+### Clean-up of old conversations
+
+`scripts/prune-resolved.mjs` deletes **resolved** conversations, with their messages and files, that have had no activity for N months. It is a dry run unless `--apply` is given.
+
+```
+export FOYERDESK_CHATWOOT_TOKEN_FILE=~/.config/chatwoot/admin-token   # or FOYERDESK_CHATWOOT_TOKEN
+node scripts/prune-resolved.mjs --url https://support.example.com --account 1 --inbox 5 --months 12            # list only
+node scripts/prune-resolved.mjs --url https://support.example.com --account 1 --inbox 5 --months 12 --apply    # delete
+```
+
+Only a conversation of the given inbox, with status resolved, idle longer than the window and **without the label `keep`** is chosen (give a conversation that label in Chatwoot to protect it; `--keep-label` changes the name). At most `--max` (default 200) per run, a quarter of a second between deletions. The window cannot be under 1 month. A customer who writes into a resolved conversation reopens it, which also restarts its idle time. Deleted conversations cannot be restored: tell customers in your privacy notice how long conversations are kept. Tests: `packages/worker/test/prune.test.mjs`.
+
+Still recommended, each needs a decision from the site owner: (1) watch the free space of the storage volume (an UptimeRobot or NAS alert at 80 percent); (2) run the script on a schedule once the period is agreed (cron on a server that can reach Chatwoot); (3) a ClamAV scan of the storage folder on the NAS (scheduled `clamscan`), or a scan service called from the Worker before the file goes to Chatwoot (adds a dependency and latency).
 
 ## Not done
 

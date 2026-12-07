@@ -489,7 +489,7 @@ async function topicsApi(request, url, env) {
     return result(502, { error: "topics_unavailable" });
   };
   const status = (code) => ({ conflict: 409, unconfirmed: 503, too_many_open_topics: 429, rate_limited: 429, file_too_large: 413, files_too_large: 413,
-    file_type_not_allowed: 415, file_content_mismatch: 415, attachment_rejected: 422, upload_limit: 429, rating_unavailable: 409, rating_locked: 409, invalid_rating: 400, feedback_too_long: 400 })[code] ?? 400;
+    file_type_not_allowed: 415, file_content_mismatch: 415, attachment_rejected: 422, upload_limit: 429, upload_daily_limit: 429, rating_unavailable: 409, rating_locked: 409, invalid_rating: 400, feedback_too_long: 400 })[code] ?? 400;
   try {
     // /api/support/topics
     if (route.length === 0) {

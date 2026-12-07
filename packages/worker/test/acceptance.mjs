@@ -44,6 +44,7 @@ let attachmentSeq = 100;
 let blobMode = "normal";            // normal | foreign_redirect | http_redirect | loop | missing
 let foreignFetches = 0;             // any request to a host that is not Chatwoot: must stay 0
 let attachmentsFlag = "1";
+let dailyMb = "";                   // ATTACHMENT_DAILY_MB for the Worker under test
 let hourlyMb = "";                  // ATTACHMENT_HOURLY_MB for the Worker under test ("" = its default)
 const seenUploads = [];             // what the Worker sent as multipart: { fields, files }
 
@@ -267,7 +268,7 @@ function runtime(clockOffset = 0) {
     bindings: {
       LOGTO_ISSUER: issuer, LOGTO_CLIENT_ID: clientId, LOGTO_CLIENT_SECRET: "synthetic-secret",
       CHATWOOT_BASE_URL: "https://chat.example.invalid", CHATWOOT_ACCOUNT_ID: "1", IDENTIFIER_PREFIX: "acme-", DEFAULT_CONTACT_NAME: "Customer", RETURN_PATHS: "/talk,/support", CALLBACK_URI: site + "/api/auth/callback", CHATWOOT_APPLICATION_TOKEN: "synthetic-chatwoot-token", CHATWOOT_WEBHOOK_SECRET: "synthetic-webhook-secret",
-      ...(attachmentsFlag === "1" ? { ATTACHMENTS: "1" } : {}), ...(hourlyMb ? { ATTACHMENT_HOURLY_MB: hourlyMb } : {}),
+      ...(attachmentsFlag === "1" ? { ATTACHMENTS: "1" } : {}), ...(hourlyMb ? { ATTACHMENT_HOURLY_MB: hourlyMb } : {}), ...(dailyMb ? { ATTACHMENT_DAILY_MB: dailyMb } : {}),
       FOYERDESK_TEST_MODE: "1", LEGACY_MESSAGES: "1", FULL_PAGE_TEST_IDENTIFIER: identifier, FULL_PAGE_SOURCE_ID: "synthetic-source",
       ...(multiUser ? { FULL_PAGE_INBOX_ID: "4", CHATWOOT_CONTACT_SOURCE_KEY: "fixture-source-key", CHATWOOT_INBOX_IDENTIFIER: "inbox-identifier" } : {}),
     },
@@ -1024,6 +1025,20 @@ try {
   assert.equal((await post(fc, `/${t5}/messages`, { requestId: randomUUID(), message: "text still goes" })).status, 200); // only files are limited
   checks.push("A customer may upload only so many bytes an hour: the next upload is refused with 429 upload_limit and writes nothing, text messages still go");
   await worker.dispose(); hourlyMb = ""; worker = runtime();
+  await worker.dispose(); dailyMb = "1"; worker = runtime(); // a day's budget of 1 MB, while the hour allows 100
+  tokenUser = "files-d"; const fd = session(await login());
+  const t6 = (await asJson(await post(fd, "", { requestId: randomUUID(), message: "Topic for the daily budget" }))).body.id;
+  const row6 = topicRows.find((r) => r.id === t6);
+  assert.equal((await upload(fd, `/${t6}/messages`, { requestId: randomUUID(), message: "one" }, chunk("a.pdf"))).status, 200);
+  assert.equal((await upload(fd, `/${t6}/messages`, { requestId: randomUUID(), message: "two" }, chunk("b.pdf"))).status, 200);
+  const dayRefused = await asJson(await upload(fd, `/${t6}/messages`, { requestId: randomUUID(), message: "three" }, chunk("c.pdf")));
+  assert.deepEqual([dayRefused.status, dayRefused.body.error], [429, "upload_daily_limit"]);
+  assert.equal(row6.messages.filter((m) => m.attachments?.length).length, 2);
+  assert.equal((await post(fd, `/${t6}/messages`, { requestId: randomUUID(), message: "text still goes" })).status, 200);
+  await worker.dispose(); worker = runtime(); // the object is rebuilt, the day's total is in its storage: still refused
+  assert.equal((await asJson(await upload(fd, `/${t6}/messages`, { requestId: randomUUID(), message: "after restart" }, chunk("d.pdf")))).body.error, "upload_daily_limit");
+  checks.push("A customer may upload only so many bytes a day (ATTACHMENT_DAILY_MB): the next upload is refused with 429 upload_daily_limit, writes nothing, text still goes, and a restart of the Worker does not reset it");
+  await worker.dispose(); dailyMb = ""; worker = runtime();
   await worker.dispose(); attachmentsFlag = "0"; worker = runtime();
   assert.equal((await (await call("/api/support/session", { headers: { Cookie: fa } })).json()).attachments, null);
   assert.deepEqual(await asJson(await upload(fa, `/${t1}/messages`, { requestId: randomUUID(), message: "with a file" }, [{ name: "a.pdf", bytes: pdf }])), { status: 400, body: { error: "attachments_disabled" } });

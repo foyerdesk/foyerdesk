@@ -32,7 +32,7 @@ How FoyerDesk is meant to protect customer conversations, and what is checked by
 
 ## Not covered
 - **Known gaps from the 2026-11-24 independent review, not yet fixed:** the emailed link is not tied to the browser that asked for it (only shows the address; binding would break opening it on another device, a decision for the owner); a socket that is open when the 15-minute session simply expires stays open until the page closes it; a retry of an unconfirmed reply looks only at the last 20 messages of the topic; the "unconfirmed" legacy reservation has no expiry (the route is off by default). See `docs/ROADMAP.md`.
-- **Attachments** (opt-in, `ATTACHMENTS=1`) are checked by their bytes, but they are **not scanned for viruses**, there is **no daily or total cap per customer**, and nothing deletes old files. See `docs/attachments.md`, section "Risks, volume and clean-up".
+- **Attachments** (opt-in, `ATTACHMENTS=1`) are checked by their bytes, but they are **not scanned for viruses**, the daily cap per customer is 300 MB (no total cap), and old files are removed only by running `scripts/prune-resolved.mjs`. See `docs/attachments.md`, section "Risks, volume and clean-up".
 - **Rate limits:** the emailed link and 30 writes a minute per customer exist in the Worker; a flood of requests is for a Cloudflare rate-limiting rule to stop.
 - **A Chatwoot contact with the same email but another identifier** blocks sign-in on purpose rather than merging.
 - No external security review has been done.
