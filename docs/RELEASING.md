@@ -17,4 +17,4 @@ FoyerDesk is one code base used by several sites (Artanovskaya, Lavatti). Each s
 | Site | Deploy | Follows | Notes |
 |---|---|---|---|
 | portal.artanovskaya.com | `deploy/portal/build.sh` and `wrangler deploy` in the Artanovskaya site repository | always the newest | version 0.2.0 on 2026-12-07 |
-| lavatti.com/support | separate build in the Lavatti project | kept back until the owner approves a deploy | older than 0.2.0 on 2026-12-07; the version line is its first sign |
+| lavatti.com/support | Two parts. The Worker `lavatti-web-support`: `wrangler deploy` with `infrastructure/foyerdesk-deploy/wrangler.lavatti.jsonc` of the Lavatti project. The screens: copy `packages/ui/src` into `src/lib/foyerdesk` of the Lavatti project (see its README), `npm run build` and `npm test` in its `src/`, then `npm run deploy` (Cloudflare Pages `lavatti-traffic`) | follows the newest | 0.2.1 on 2026-12-07. The site is a bundled app: it has no `version.js` file, so `site-versions.mjs` shows `-` for it; read the version under the name at the top left, or search the served bundle for `FoyerDesk "` |

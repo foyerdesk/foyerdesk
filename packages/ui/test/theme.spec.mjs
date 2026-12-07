@@ -13,8 +13,9 @@ test("theme: with a light system the portal is light, with a dark system it is d
   expect(await isDark(page)).toBe(false); expect(await bg(page)).toBeGreaterThan(200);
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page);
-  expect(await isDark(page)).toBe(true); expect(await bg(page)).toBeLessThan(60);
-  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("color-scheme"))).toBe("dark");
+  // The second open is a same-address navigation, so the page is not reloaded: the portal learns of the change through the system's colour-scheme event, which arrives a moment later (it was read at once, and failed now and then on a slow CI machine).
+  await expect.poll(() => isDark(page)).toBe(true); await expect.poll(() => bg(page)).toBeLessThan(60);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("color-scheme"))).toBe("dark");
 });
 
 test("theme: the portal follows the system while it is open, without a reload", async ({ page }) => {
