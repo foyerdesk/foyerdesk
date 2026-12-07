@@ -73,7 +73,8 @@ export function mountFoyerdesk(root, options = {}) {
     const mark = logo ? h("img", { class: "fd-mark", src: logo, alt: "", width: "24", height: "24", "data-testid": "brand-mark" }) : builtInMark();
     const href = logo ? (safeLogo(options.logoHref) ?? options.homeUrl ?? null) : PROJECT_URL;
     const markEl = href ? h("a", { class: "fd-brand-link", href, rel: "noopener", "data-testid": "brand-link", "aria-label": logo ? brand : "FoyerDesk (project page)" }, mark) : mark;
-    return h("div", { class: "fd-brandrow " + cls }, markEl, h(brandTag, { class: "fd-brand", text: brand }));
+    // The name with the version under it, as the Chatwoot super admin panel shows its name and version at the top left.
+    return h("div", { class: "fd-brandrow " + cls }, markEl, h("div", { class: "fd-brandtext" }, h(brandTag, { class: "fd-brand", text: brand }), h("p", { class: "fd-version", "data-testid": "version", text: "FoyerDesk " + VERSION })));
   };
 
   const s = {
@@ -212,8 +213,7 @@ export function mountFoyerdesk(root, options = {}) {
         key ? null : h("p", { class: "fd-muted", text: t("intro") }),
         heading, h("p", { role: "status", "data-testid": "guest-notice", class: "fd-muted", text: body }),
         h("a", { class: "fd-btn fd-primary", href: signInHref(), onclick: rememberTarget, text: key === "signedOut" ? t("signInAgain") : t("signIn") }),
-        options.homeUrl ? h("a", { class: "fd-home fd-guest-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null,
-        h("p", { class: "fd-version", "data-testid": "version", text: "FoyerDesk " + VERSION }))));
+        options.homeUrl ? h("a", { class: "fd-home fd-guest-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null)));
     if (s.reason === "signedOut") heading.focus();
   }
 
@@ -326,8 +326,7 @@ export function mountFoyerdesk(root, options = {}) {
         })) : null,
       h("hr", { class: "fd-menu-sep", role: "separator" }),
       options.homeUrl ? item({ role: "menuitem", href: options.homeUrl, "data-testid": "home-link" }, "back", t("backToSite")) : null,
-      item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")),
-      h("p", { class: "fd-version", "data-testid": "version", role: "none", text: "FoyerDesk " + VERSION }));
+      item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")));
     clear(asideCard).append(acctBtn, acctMenu);
     setMenu(!!s.menuOpen);
   }

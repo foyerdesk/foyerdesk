@@ -236,7 +236,7 @@
 .fd-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none; height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--fd-button-line); background:var(--fd-button); color:var(--fd-text); font:inherit; font-size:14px; font-weight:500; line-height:1; cursor:pointer; box-shadow:var(--fd-shadow); transition:background .1s; }
 .fd-action:hover, .fd-action:focus-visible { background:var(--fd-button-hover); } .fd-action:focus-visible { outline:2px solid var(--fd-blue); outline-offset:1px; } .fd-action:active { transform:scale(.97); } .fd-action:disabled { opacity:.5; cursor:default; }
 
-/* The version: small, quiet, in the corner of the sign-in card and at the foot of the account menu */
-.fd-version { margin:0; padding:6px 8px 0; font-size:11px; line-height:1.2; color:var(--fd-muted); text-align:center; user-select:text; }
-.fd-menu .fd-version { text-align:left; padding-top:2px; }
-.fd-auth-card .fd-version { margin-top:16px; padding:0; }
+/* The version: small and quiet, under the name at the top left (sidebar) and on the sign-in card, like the Chatwoot super admin panel */
+.fd-brandtext { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; }
+.fd-version { margin:0; font-size:11px; line-height:14px; color:var(--fd-muted); user-select:text; }
+.fd-brandrow-card .fd-brandtext { align-items:center; }

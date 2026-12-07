@@ -1,0 +1,20 @@
+# Releasing and keeping sites in step
+
+FoyerDesk is one code base used by several sites (Artanovskaya, Lavatti). Each site is a separate deployment, so a site falls behind unless somebody deploys it. The version shown under the name at the top left of every screen (`FoyerDesk 0.2.0`) is how anyone sees it.
+
+## Rules
+
+1. **Every change that reaches a customer raises the version.** Patch (0.2.1) for a fix, minor (0.3.0) for a feature. One version, three places that must be equal: `packages/ui/src/version.js`, the `version` of the root `package.json`, and of `packages/ui` and `packages/worker`. A test (`version.spec.mjs`) fails when `version.js` and the root package differ, or when `CHANGELOG.md` has no `## <version>` section.
+2. **Write the CHANGELOG section first**: what the customer sees, what the site owner must set (new variables), what was verified.
+3. **Tests before deploy**: `npm run test:unit -w packages/worker`, `npm run test:acceptance -w packages/worker`, `npx playwright test` in `packages/ui`. For a change that touches Chatwoot calls also `npm run test:live -w packages/worker` (see `docs/COMPATIBILITY.md`).
+4. **Push to GitHub, then deploy every site that is meant to follow**, in the same working session. A site that is deliberately kept back is named in the table below with the reason.
+5. **Check the result**: `node scripts/site-versions.mjs https://portal.artanovskaya.com https://lavatti.com`. Exit 0 means all sites serve this version. A site that shows `-` is older than 0.2.0 (it has no version file).
+6. **A Chatwoot update** is a release event of its own: follow `docs/COMPATIBILITY.md` before the sites rely on it.
+7. Production deploys, DNS changes and moves of data need the owner's written approval ("Утверждаю CHG-xxx") for that change.
+
+## Sites
+
+| Site | Deploy | Follows | Notes |
+|---|---|---|---|
+| portal.artanovskaya.com | `deploy/portal/build.sh` and `wrangler deploy` in the Artanovskaya site repository | always the newest | version 0.2.0 on 2026-12-07 |
+| lavatti.com/support | separate build in the Lavatti project | kept back until the owner approves a deploy | older than 0.2.0 on 2026-12-07; the version line is its first sign |
