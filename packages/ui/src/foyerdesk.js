@@ -6,6 +6,7 @@ import { translator, pickLanguage, languages, languageNames } from "./i18n/index
 import { accentVars } from "./accent.js";
 import { createTheme } from "./theme.js";
 import { icon } from "./icons.js";
+import { VERSION } from "./version.js";
 import { createTray, attachmentEl } from "./files.js";
 
 const SAFETY_MS = 300_000;   // double-check with the live connection open
@@ -211,7 +212,8 @@ export function mountFoyerdesk(root, options = {}) {
         key ? null : h("p", { class: "fd-muted", text: t("intro") }),
         heading, h("p", { role: "status", "data-testid": "guest-notice", class: "fd-muted", text: body }),
         h("a", { class: "fd-btn fd-primary", href: signInHref(), onclick: rememberTarget, text: key === "signedOut" ? t("signInAgain") : t("signIn") }),
-        options.homeUrl ? h("a", { class: "fd-home fd-guest-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null)));
+        options.homeUrl ? h("a", { class: "fd-home fd-guest-home", href: options.homeUrl, "data-testid": "home-link", text: t("backToSite") }) : null,
+        h("p", { class: "fd-version", "data-testid": "version", text: "FoyerDesk " + VERSION }))));
     if (s.reason === "signedOut") heading.focus();
   }
 
@@ -324,7 +326,8 @@ export function mountFoyerdesk(root, options = {}) {
         })) : null,
       h("hr", { class: "fd-menu-sep", role: "separator" }),
       options.homeUrl ? item({ role: "menuitem", href: options.homeUrl, "data-testid": "home-link" }, "back", t("backToSite")) : null,
-      item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")));
+      item({ role: "menuitem", "data-testid": "sign-out", onclick: signOut }, "power", t("signOut")),
+      h("p", { class: "fd-version", "data-testid": "version", role: "none", text: "FoyerDesk " + VERSION }));
     clear(asideCard).append(acctBtn, acctMenu);
     setMenu(!!s.menuOpen);
   }

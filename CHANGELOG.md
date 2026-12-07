@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.0 - 2026-12-07
+Satisfaction rating (stars and a comment), a status action that looks like a button, attachments (opt-in) with a daily and hourly budget and the accepted files said before choosing, English and Russian with automatic choice, connection notice (Offline, Reconnecting, Reconnected), scheduled clean-up of old resolved conversations (`RETENTION_MONTHS`), Chatwoot 4.20.3 verified with compatibility tracking (`docs/COMPATIBILITY.md`). The screens show their version (`FoyerDesk 0.2.0`) on the sign-in card and in the account menu.
+
 ## Unreleased - attachments (2026-12-07)
 Files in messages (off unless `ATTACHMENTS=1`): up to 5 files, 10 MB each, 20 MB together, an hourly budget; the type is decided by the bytes of the file; download only through the Worker after the owner check; files from the team are never shown as pictures unless they are; a topic with files, the second message, retries without duplicates. Paperclip, chips, paste of a screenshot and drag and drop on the page. See `docs/attachments.md`. Found by the probe against a real Chatwoot: its file address names the old public domain, so the Worker fetches a signed file path from the configured Chatwoot.
 
